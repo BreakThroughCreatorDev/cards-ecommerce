@@ -1,0 +1,331 @@
+/* Brand theme shared by the storefront and the admin app (admin/src/app/globals.css imports it):
+   palette tokens, base styles, component classes and the motion layer. */
+@import "./motion.css";
+
+@theme {
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+
+  /* "Breakthrough" brand palette, taken from the company logo:
+     purple #3D2766 (primary), red #E8283A (accent), teal #6CC4B0 (secondary).
+     Token names are historical and used throughout: navy = brand purple, brand = lighter purple,
+     violet-brand = teal (second gradient stop), accent = red, ink = slate text. */
+  --color-navy-50: #f5f2fa;
+  --color-navy-100: #e9e2f4;
+  --color-navy-200: #d2c4e8;
+  --color-navy-600: #553a8c;
+  --color-navy-700: #3d2766;
+  --color-navy-800: #321f55;
+  --color-navy-900: #261843;
+  --color-navy-950: #170e2a;
+
+  --color-brand-400: #8f74c6;
+  --color-brand-500: #6c4fa8;
+  --color-brand-600: #553a8c;
+
+  --color-violet-brand: #2a9d88;
+  --color-teal-brand: #6cc4b0;
+
+  --color-accent-50: #fdeef0;
+  --color-accent-100: #fbd6da;
+  --color-accent-400: #f05a67;
+  --color-accent-500: #e8283a;
+  --color-accent-600: #c91d2e;
+
+  --color-sun-400: #fbbf24;
+
+  --color-ink-900: #1c1530;
+  --color-ink-700: #3f3a52;
+  --color-ink-500: #6b6680;
+  --color-ink-300: #d4d0de;
+
+  --color-surface: #f7f5fb;
+
+  --shadow-soft: 0 1px 2px rgb(28 21 48 / 0.04), 0 8px 24px -12px rgb(28 21 48 / 0.14);
+  --shadow-glow: 0 10px 30px -10px rgb(61 39 102 / 0.55);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-white text-ink-900;
+    font-feature-settings: "ss01", "cv11";
+  }
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
+  /* Tailwind v4 defaults borders to currentColor; use a soft slate everywhere instead. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-slate-200, #e2e8f0);
+  }
+  ::selection {
+    @apply bg-navy-100 text-navy-900;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+}
+
+@layer components {
+  .container-x {
+    @apply mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 bg-gradient-to-r from-navy-600 to-violet-brand text-white shadow-glow hover:brightness-110;
+  }
+  .btn-navy {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 bg-ink-900 text-white hover:bg-navy-800;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 border border-ink-300 bg-white text-ink-900 hover:border-navy-600 hover:bg-navy-50 hover:text-navy-700;
+  }
+  .btn-ghost-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 border border-white/30 bg-white/10 text-white backdrop-blur hover:bg-white/20;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 bg-red-600 text-white hover:bg-red-700;
+  }
+  .input {
+    @apply w-full rounded-xl border border-ink-300 bg-white px-3.5 py-2.5 text-sm text-ink-900 transition placeholder:text-ink-500 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 focus:outline-none;
+  }
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-ink-700;
+  }
+  .field-error {
+    @apply mt-1 text-xs text-red-600;
+  }
+  .card {
+    @apply rounded-3xl border border-slate-200/70 bg-white shadow-soft;
+  }
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-navy-600 uppercase;
+  }
+  .text-gradient {
+    @apply bg-gradient-to-r from-navy-600 via-violet-brand to-accent-500 bg-clip-text text-transparent;
+  }
+  .bg-grid {
+    background-image: linear-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(255 255 255 / 0.07) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .bg-dots {
+    background-image: radial-gradient(rgb(78 52 132 / 0.12) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .chip {
+    @apply rounded-lg border px-3 py-2 text-sm font-medium transition;
+  }
+  .chip-on {
+    @apply border-navy-700 bg-navy-50 text-navy-700 ring-1 ring-navy-700;
+  }
+  .chip-off {
+    @apply border-ink-300 bg-white text-ink-700 hover:border-navy-600;
+  }
+  .prose-lite h2 {
+    @apply mt-8 mb-3 text-xl font-bold text-ink-900;
+  }
+  .prose-lite h3 {
+    @apply mt-6 mb-2 text-lg font-semibold text-ink-900;
+  }
+  .prose-lite p {
+    @apply mb-4 leading-relaxed text-ink-700;
+  }
+  .prose-lite ul {
+    @apply mb-4 list-disc space-y-1.5 pl-6 text-ink-700;
+  }
+  .prose-lite ol {
+    @apply mb-4 list-decimal space-y-1.5 pl-6 text-ink-700;
+  }
+  .prose-lite strong {
+    @apply font-semibold text-ink-900;
+  }
+  .prose-lite a {
+    @apply text-brand-600 underline;
+  }
+  /* Admin */
+  .admin-input {
+    @apply w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-navy-600 focus:ring-2 focus:ring-navy-600/15 focus:outline-none;
+  }
+  .admin-label {
+    @apply mb-1 block text-xs font-semibold tracking-wide text-gray-600 uppercase;
+  }
+  .admin-card {
+    @apply rounded-xl border border-gray-200 bg-white p-5 shadow-sm;
+  }
+  .th {
+    @apply px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase;
+  }
+  .td {
+    @apply px-4 py-3 text-sm text-gray-700;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+/* ───────────── Motion system ───────────── */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes shine {
+  from { transform: translateX(-120%) skewX(-20deg); }
+  to { transform: translateX(260%) skewX(-20deg); }
+}
+@keyframes gradient-pan {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.6); }
+  70% { transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-12deg); }
+  75% { transform: rotate(12deg); }
+}
+@keyframes blob {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-14px, 10px) scale(1.12); }
+}
+@keyframes slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Scroll reveal: [data-reveal] fades up as it enters the viewport; children of [data-stagger]
+   fade up one after another. Hidden only once JS marks the page ready (html.reveal-ready), so
+   content never disappears without JS. JS adds .reveal-done after the entrance so the reveal
+   transitions/delays stop interfering with hover effects. */
+html.reveal-ready [data-reveal]:not(.reveal-done) {
+  transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+html.reveal-ready [data-reveal]:not(.is-visible) {
+  opacity: 0;
+  transform: translateY(24px);
+}
+html.reveal-ready [data-stagger]:not(.reveal-done) > * {
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.reveal-ready [data-stagger]:not(.is-visible) > * {
+  opacity: 0;
+  transform: translateY(20px);
+}
+[data-stagger]:not(.reveal-done) > *:nth-child(2) { transition-delay: 70ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(3) { transition-delay: 140ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(4) { transition-delay: 210ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(5) { transition-delay: 280ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(6) { transition-delay: 350ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(7) { transition-delay: 420ms; }
+[data-stagger]:not(.reveal-done) > *:nth-child(n + 8) { transition-delay: 490ms; }
+
+.animate-fade-up { animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-fade-in { animation: fade-in 0.5s ease both; }
+.animate-float { animation: float-y 5s ease-in-out infinite; }
+.animate-float-slow { animation: float-y 7s ease-in-out infinite; }
+.animate-pop-in { animation: pop-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.animate-blob { animation: blob 9s ease-in-out infinite; }
+.animate-slide-down { animation: slide-down 0.22s ease-out both; }
+.animate-gradient {
+  background-size: 200% 200%;
+  animation: gradient-pan 10s ease infinite;
+}
+.hover-wiggle:hover > svg,
+.group:hover .group-hover-wiggle { animation: wiggle 0.45s ease; }
+
+/* Glossy sweep across primary buttons and anything with .shine */
+.btn-primary,
+.btn-navy,
+.shine {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-primary::after,
+.btn-navy::after,
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  z-index: -1;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+  transform: translateX(-120%) skewX(-20deg);
+  pointer-events: none;
+}
+.btn-primary:hover::after,
+.btn-navy:hover::after,
+.shine:hover::after {
+  animation: shine 0.8s ease;
+}
+.btn-primary,
+.btn-navy,
+.btn-outline,
+.btn-ghost-light {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease;
+}
+.btn-primary:hover,
+.btn-navy:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px -10px rgb(78 52 132 / 0.6);
+}
+.btn-navy:hover { box-shadow: 0 12px 26px -10px rgb(15 23 42 / 0.5); }
+.btn-primary:active,
+.btn-navy:active,
+.btn-outline:active { transform: translateY(0) scale(0.98); }
+
+/* Animated underline for text links */
+.link-underline {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1.5px no-repeat;
+  transition: background-size 0.3s ease;
+}
+.link-underline:hover { background-size: 100% 1.5px; }
+
+/* Lift-on-hover card */
+.card-lift {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+}
+.card-lift:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 24px 48px -20px rgb(61 39 102 / 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  html.reveal-ready [data-reveal]:not(.is-visible),
+  html.reveal-ready [data-stagger]:not(.is-visible) > * {
+    opacity: 1;
+    transform: none;
+  }
+}

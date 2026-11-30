@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 533" width="800" height="533">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#f4f5f7"/>
+      <stop offset="1" stop-color="#d9dce1"/>
+    </radialGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#f1f2f4"/>
+      <stop offset="1" stop-color="#c9cdd3"/>
+    </linearGradient>
+    <linearGradient id="brim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfbfc"/>
+      <stop offset="1" stop-color="#cfd3d9"/>
+    </linearGradient>
+    <linearGradient id="under" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9bec6"/>
+      <stop offset="1" stop-color="#9aa0a9"/>
+    </linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <rect width="800" height="533" fill="url(#bg)"/>
+  <!-- floor shadow -->
+  <ellipse cx="400" cy="420" rx="250" ry="28" fill="#6b7280" opacity="0.35" filter="url(#blur)"/>
+  <!-- brim underside -->
+  <path d="M250 340C330 360 470 372 600 352 660 344 690 362 676 386 650 420 470 428 360 410 290 398 238 376 250 340Z" fill="url(#under)"/>
+  <!-- brim top -->
+  <path d="M248 336C330 350 470 360 598 342 652 334 688 348 680 370 668 396 500 410 380 396 300 386 236 366 248 336Z" fill="url(#brim)"/>
+  <!-- crown -->
+  <path d="M232 340C220 250 270 150 390 132 500 116 590 180 610 268 616 300 612 326 600 344 470 362 340 356 232 340Z" fill="url(#crown)"/>
+  <!-- panel seams -->
+  <g fill="none" stroke="#c5c9cf" stroke-width="2.5" stroke-linecap="round">
+    <path d="M400 132C392 200 396 280 410 352"/>
+    <path d="M400 132C330 170 290 250 288 344"/>
+    <path d="M400 132C480 160 540 240 556 350"/>
+  </g>
+  <!-- stitching lines on brim -->
+  <g fill="none" stroke="#d4d7dc" stroke-width="2" stroke-dasharray="6 6">
+    <path d="M270 348C350 364 480 372 596 356 640 350 664 358 662 370"/>
+  </g>
+  <!-- button -->
+  <ellipse cx="400" cy="133" rx="16" ry="7" fill="#e5e7eb" stroke="#c5c9cf" stroke-width="2"/>
+  <!-- eyelets -->
+  <ellipse cx="330" cy="200" rx="6" ry="4" fill="#cfd3d9"/>
+  <ellipse cx="490" cy="196" rx="6" ry="4" fill="#cfd3d9"/>
+  <!-- highlight -->
+  <path d="M300 190C330 160 370 148 400 146 360 170 330 210 316 260 300 240 294 210 300 190Z" fill="#fff" opacity="0.7"/>
+</svg>
