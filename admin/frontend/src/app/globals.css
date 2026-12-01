@@ -1,0 +1,7 @@
+/* Scan this app plus the shared storefront components it renders in previews
+   (Featured strip, product image, Markdown, icons). */
+@import "tailwindcss" source("../..");
+@source "../../../../src/components";
+
+/* Same brand theme as the storefront. */
+@import "../../../../src/app/theme.css";

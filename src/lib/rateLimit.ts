@@ -1,4 +1,4 @@
-import { HttpError } from "./api";
+import { HttpError } from "./errors";
 
 // Simple fixed-window in-memory limiter. Good enough for a single Node instance;
 // swap for Redis/Upstash when running multiple instances.

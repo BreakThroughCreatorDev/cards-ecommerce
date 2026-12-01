@@ -1,0 +1,16 @@
+{
+  "name": "admin-frontend",
+  "private": true,
+  "description": "Admin portal UI (Next.js). Data comes from admin/backend.",
+  "scripts": {
+    "sync-assets": "node scripts/sync-assets.cjs",
+    "dev": "node scripts/sync-assets.cjs && next dev -p 5173",
+    "build": "node scripts/sync-assets.cjs && next build",
+    "start": "next start -p 5173"
+  },
+  "dependencies": {
+    "next": "^15.5.29",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

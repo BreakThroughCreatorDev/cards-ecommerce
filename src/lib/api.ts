@@ -6,11 +6,8 @@ import mongoose from "mongoose";
 import { ADMIN_COOKIE, verifySession, type AdminSession } from "./auth";
 import { connectDB } from "./db";
 
-export class HttpError extends Error {
-  constructor(public status: number, message: string, public details?: unknown) {
-    super(message);
-  }
-}
+import { HttpError } from "./errors";
+export { HttpError };
 
 export const ok = (data: unknown, init?: number) =>
   NextResponse.json(data, { status: init ?? 200 });

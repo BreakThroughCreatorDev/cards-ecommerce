@@ -8,6 +8,8 @@ The catalog structure (8 categories, all subcategories, product page requirement
 
 ---
 
+> **Hosting:** see [DEPLOY.md](DEPLOY.md) to put the shop, admin portal and admin backend online on Vercel with a free MongoDB Atlas database.
+
 ## Quick start
 
 Requirements: Node.js 20+ and MongoDB 5+ (local or Atlas).
@@ -16,26 +18,31 @@ Requirements: Node.js 20+ and MongoDB 5+ (local or Atlas).
 npm install
 cp .env.example .env.local     # then edit the values
 npm run seed                   # catalog, pricing, content pages, first admin user
-npm run dev                    # storefront   → http://localhost:3000
-npm run dev:admin              # admin portal → http://localhost:5173/admin  (second terminal)
+npm run dev                    # storefront    → http://localhost:3000
+npm run dev:api                # admin backend → http://localhost:4000/api   (second terminal)
+npm run dev:admin              # admin portal  → http://localhost:5173/admin (third terminal)
 ```
 
 - Storefront: `http://localhost:3000`
-- Admin portal: `http://localhost:5173/admin`. It's a separate app in the `admin/` folder (see *Architecture*), so start it with `npm run dev:admin`. Visiting `/admin` on the shop redirects there. Sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env.local`, then **change the password** under *Settings → Admin profile*.
+- Admin portal: `http://localhost:5173/admin`. The admin UI (`admin/frontend/`) gets all its data from the NestJS backend (`admin/backend/`), so start both: `npm run dev:api` and `npm run dev:admin` (see *Architecture*). Visiting `/admin` on the shop redirects there. Sign in with the `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env.local`, then **change the password** under *Settings → Admin profile*.
 
 | Script | Purpose |
 | --- | --- |
 | `npm run dev` | Storefront development server (port 3000) |
-| `npm run dev:admin` | Admin portal development server (port 5173) |
+| `npm run dev:api` | NestJS admin backend, restarts on changes (port 4000) |
+| `npm run start:api` | NestJS admin backend without file watching |
+| `npm run dev:admin` | Admin portal UI development server (port 5173) |
 | `npm run build` / `npm start` | Storefront production build / server |
 | `npm run build:admin` / `npm run start:admin` | Admin portal production build / server |
 | `npm run seed` | Seeds empty collections only, so it's safe to re-run |
 | `npm run seed -- --reset` | Wipes and re-seeds catalog and content. Keeps customers, orders, enquiries and uploads |
 | `npm test` | Pricing-engine tests |
-| `npm run typecheck` | TypeScript check (storefront and admin) |
+| `npm run typecheck` | TypeScript check (storefront, admin UI and backend) |
+| `npm run build:api` | Compile the NestJS backend to `admin/backend/dist` (used by Vercel) |
+| `npm run db:copy` | Copy this database (and uploaded files) to another MongoDB, e.g. Atlas. See DEPLOY.md |
 | `npm run seed:images` / `seed:banners` / `seed:featured` | Attach the bundled photos to products, categories, banners and the Featured strip (only fills empty ones) |
 
-> Don't run `npm run build` while `npm run dev` is running: both use `.next/` and the dev server will break ("Cannot find module"). Stop the dev server first. The admin app builds into `admin/.next/`, separately.
+> Don't run `npm run build` while `npm run dev` is running: both use `.next/` and the dev server will break ("Cannot find module"). Stop the dev server first. The admin UI builds into `admin/frontend/.next/`, separately.
 
 ### Environment variables
 
@@ -87,16 +94,33 @@ The seed fills the database so the site works straight away. All of it is editab
 
 ## Architecture
 
-The project holds two Next.js apps that share one database, one set of dependencies, one `.env.local` and one `uploads/` folder:
+The project holds three apps that share one set of dependencies, one `.env.local` and one `uploads/` folder:
+
+| Folder | App | Port | Talks to |
+| --- | --- | --- | --- |
+| `src/` | Storefront (Next.js) | 3000 | MongoDB directly |
+| `admin/backend/` | Admin backend (NestJS) | 4000 | MongoDB |
+| `admin/frontend/` | Admin portal UI (Next.js) | 5173 | the NestJS backend only |
 
 ```
-admin/                    ADMIN PORTAL APP (port 5173, npm run dev:admin)
-├── next.config.ts        loads the root .env.local, compiles shared code from ../src
-├── src/app/admin/        /admin/login + (panel)/ protected admin pages
-├── src/app/api/admin/    admin REST API (auth, products, categories, pricing, content, uploads…)
-├── src/components/admin/ admin UI
-├── src/lib/              adminClient (fetch helper), storeUrl (links to the shop)
-└── src/middleware.ts     admin sign-in protection + CSRF check
+admin/                        EVERYTHING FOR THE ADMIN PORTAL
+├── backend/                  NestJS API (port 4000, npm run dev:api)
+│   ├── run.cjs               starts Nest from TypeScript (ts-node + "@/…" paths into ../../src)
+│   └── src/
+│       ├── main.ts           bootstrap: /api prefix, cookies, CSRF check, error filter, MongoDB
+│       ├── config.ts         loads the root .env.local, port, allowed origins
+│       ├── common/http.ts    AdminGuard (session cookie), error filter, Zod parsing, rate limit
+│       └── modules/          auth (login/logout/me/profile), dashboard + customers,
+│                             catalog (products, categories, pricing), content (banners…,
+│                             featured strip, pages, settings), files (designs, enquiries,
+│                             uploads, /api/files)
+└── frontend/                 Admin UI, Next.js (port 5173, npm run dev:admin)
+    ├── next.config.ts        forwards /api/admin/* and /api/files/* to the backend
+    ├── src/app/admin/        /admin/login + (panel)/ admin pages (data from the backend)
+    ├── src/components/admin/ admin screens
+    ├── src/lib/              backend (server-side fetch with the session cookie),
+    │                         adminClient (browser fetch), storeUrl (links to the shop)
+    └── src/middleware.ts     sends visitors without a session cookie to the login page
 src/                      STOREFRONT APP (port 3000) + code shared with the admin
 ├── app/
 │   ├── (store)/          storefront routes (shared header/footer layout)
@@ -104,7 +128,9 @@ src/                      STOREFRONT APP (port 3000) + code shared with the admi
 │   ├── theme.css         brand theme, also used by the admin app
 ├── components/           home, catalog, product, cart, forms, layout, ui
 ├── models/               Mongoose schemas
-├── services/             server-side business logic (catalog, checkout, payments, stats, settings, content)
+├── core/                 business logic shared by the storefront and the NestJS backend (catalogue,
+│                         settings, stats, featured strip): no Next.js imports
+├── services/             storefront wrappers around core/ (adds per-request caching), plus checkout, payments, content
 ├── store/                Zustand cart store
 ├── hooks/                client hooks (settings, uploads, cart quote)
 ├── lib/                  db, auth, validation (Zod), pricing engine, uploads, rate limit, API helpers
@@ -115,7 +141,7 @@ public/                   bundled photos and logo (the admin app serves them too
 uploads/                  files uploaded in either app
 ```
 
-In the admin app, `@/…` imports resolve to `admin/src` first and then to the shared `src/`, so models, services, pricing and validation exist once and both apps always agree. Set `NEXT_PUBLIC_SITE_URL` (the shop) and `NEXT_PUBLIC_ADMIN_URL` (the admin) so links between the two apps work when they run on different domains.
+Shared code lives once in `src/`: the NestJS backend imports the Mongoose models, Zod validation, pricing engine and `src/core/` logic from there (via the `@/…` path), so the storefront and the admin backend always agree. The admin UI only imports shared UI pieces and types; in the admin UI, `@/…` resolves to `admin/frontend/src` first, then `src/`. Set `ADMIN_API_URL` if the backend runs elsewhere. Set `NEXT_PUBLIC_SITE_URL` (the shop) and `NEXT_PUBLIC_ADMIN_URL` (the admin) so links between the two apps work when they run on different domains.
 
 Key design decisions:
 - **One pricing engine** (`src/lib/pricing.ts`) runs in the browser for the live calculator and on the server at quote/checkout. The server **never trusts client prices**: products, option choices, minimum quantities and design files are re-validated against the database.

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-// The admin portal is a separate app (admin/). Old /admin links on the shop are sent there.
+// The admin portal is a separate app (admin/frontend + admin/backend). Old /admin links on the shop are sent there.
 const ADMIN_URL = process.env.NEXT_PUBLIC_ADMIN_URL || "http://localhost:5173";
 
 export function middleware(req: NextRequest) {

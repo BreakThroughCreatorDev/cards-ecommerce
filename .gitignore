@@ -7,3 +7,10 @@ uploads/*
 !uploads/.gitkeep
 *.tsbuildinfo
 next-env.d.ts
+
+# Copied from public/ by admin/frontend/scripts/sync-assets.cjs
+admin/frontend/public/images
+admin/frontend/public/brand
+# Compiled admin backend
+admin/backend/dist
+.vercel
