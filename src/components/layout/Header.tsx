@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Menu, Search, ShoppingCart, Upload, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { Glyph, stripEmoji } from "@/components/ui/Glyph";
@@ -13,6 +14,7 @@ export function Header({ settings, tree }: { settings: SiteSettingsDTO; tree: Ca
   const params = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
   const count = useCart((s) => s.items.length);
   const hydrated = useCart((s) => s.hydrated);
   const menu = tree.filter((c) => c.showInMenu !== false);
@@ -112,7 +114,7 @@ export function Header({ settings, tree }: { settings: SiteSettingsDTO; tree: Ca
         </div>
       </nav>
 
-      {mobileOpen && <MobileMenu tree={menu} settings={settings} onClose={() => setMobileOpen(false)} />}
+      {mobileOpen && <MobileMenu tree={menu} settings={settings} onClose={closeMobile} />}
     </header>
   );
 }
@@ -210,8 +212,23 @@ function AllProductsMenu({ tree }: { tree: CategoryDTO[] }) {
 
 function MobileMenu({ tree, settings, onClose }: { tree: CategoryDTO[]; settings: SiteSettingsDTO; onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
-  return (
-    <div className="fixed inset-0 z-50 lg:hidden">
+
+  // Keep the page behind the menu still, and let Esc close it.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  // Rendered into <body>, not inside the header: the header's backdrop blur makes it the
+  // containing block for `position: fixed`, which squeezed the menu into the header's height.
+  return createPortal(
+    <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
       <div className="animate-fade-in absolute inset-0 bg-ink-900/50 backdrop-blur-sm" onClick={onClose} />
       <div className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm animate-[drawerIn_.3s_cubic-bezier(.22,1,.36,1)] flex-col overflow-y-auto rounded-r-3xl bg-white shadow-2xl">
         <style>{`@keyframes drawerIn{from{transform:translateX(-100%)}to{transform:none}}`}</style>
@@ -251,6 +268,7 @@ function MobileMenu({ tree, settings, onClose }: { tree: CategoryDTO[]; settings
           ))}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
