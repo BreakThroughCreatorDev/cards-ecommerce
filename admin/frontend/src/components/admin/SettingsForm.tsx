@@ -114,9 +114,9 @@ export function SettingsForm({ initial, sections }: { initial: Values; sections:
         <section id="shipping" className="admin-card">
           <h2 className="mb-4 font-semibold">Shipping & tax</h2>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Standard delivery charge"><input type="number" step="0.01" className="admin-input" {...register("shipping.standardCharge", { valueAsNumber: true })} /></Field>
-            <Field label="Express delivery charge"><input type="number" step="0.01" className="admin-input" {...register("shipping.expressCharge", { valueAsNumber: true })} /></Field>
-            <Field label="Free standard delivery over"><input type="number" step="0.01" className="admin-input" {...register("shipping.freeThreshold", { valueAsNumber: true })} /></Field>
+            <Field label="Standard delivery charge"><input type="number" step="any" className="admin-input" {...register("shipping.standardCharge", { valueAsNumber: true })} /></Field>
+            <Field label="Express delivery charge"><input type="number" step="any" className="admin-input" {...register("shipping.expressCharge", { valueAsNumber: true })} /></Field>
+            <Field label="Free standard delivery over"><input type="number" step="any" className="admin-input" {...register("shipping.freeThreshold", { valueAsNumber: true })} /></Field>
             <Field label="Standard delivery time"><input className="admin-input" {...register("shipping.standardDays")} /></Field>
             <Field label="Express delivery time"><input className="admin-input" {...register("shipping.expressDays")} /></Field>
             <div />

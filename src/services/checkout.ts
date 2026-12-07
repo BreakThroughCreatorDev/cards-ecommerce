@@ -2,8 +2,9 @@ import "server-only";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import { HttpError } from "@/lib/api";
-import { calculatePrice, calculateCartTotals, round2 } from "@/lib/pricing";
+import { calculatePrice, calculateCartTotals, roundMoney } from "@/lib/pricing";
 import { Customer, Order, Product, UploadedFile } from "@/models";
+import { phoneKeyOf } from "@/models/Commerce";
 import { fileUrl } from "@/lib/uploads";
 import { getSettings, availablePaymentMethods } from "./settings";
 import { getPaymentProvider } from "./payments";
@@ -128,7 +129,7 @@ function emptyLine(line: Line): PricedLine {
 
 export async function quoteCart(lines: Line[], shippingMethod: "standard" | "express" = "standard") {
   const [priced, settings] = await Promise.all([priceLines(lines), getSettings()]);
-  const subtotal = round2(priced.reduce((s, l) => s + (l.errors.length ? 0 : l.total), 0));
+  const subtotal = roundMoney(priced.reduce((s, l) => s + (l.errors.length ? 0 : l.total), 0));
   const validCount = priced.filter((l) => !l.errors.length).length;
   const totals = calculateCartTotals(subtotal, settings, shippingMethod, validCount);
   return { lines: priced, totals, currency: settings.currency };
@@ -150,11 +151,12 @@ export async function placeOrder(input: CheckoutInput) {
   if (problems.length) throw new HttpError(422, "Some items in your cart need attention.", problems);
 
   const email = input.contact.email.toLowerCase();
+  const phoneKey = phoneKeyOf(input.contact.phone);
   const customer = await Customer.findOneAndUpdate(
-    { email },
+    { email, phoneKey },
     {
       $set: { name: input.contact.name, phone: input.contact.phone, company: input.contact.company },
-      $setOnInsert: { email },
+      $setOnInsert: { email, phoneKey },
       $inc: { orderCount: 1 },
       $currentDate: { lastOrderAt: true },
     },

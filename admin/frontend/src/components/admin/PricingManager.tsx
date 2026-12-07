@@ -82,7 +82,7 @@ function BulkAdjust({ categories, onDone }: { categories: { _id: string; label: 
             <option value="percent">Change by %</option><option value="set">Set to value</option>
           </select>
         </div>
-        <div className="w-28"><label className="admin-label">{mode === "percent" ? "Percent" : "Value"}</label><input type="number" step="0.01" className="admin-input" value={value} onChange={(e) => setValue(e.target.value)} /></div>
+        <div className="w-28"><label className="admin-label">{mode === "percent" ? "Percent" : "Value"}</label><input type="number" step="any" className="admin-input" value={value} onChange={(e) => setValue(e.target.value)} /></div>
         <button type="button" onClick={apply} disabled={busy || value === ""} className="btn-navy !py-2">{busy ? "Applying…" : "Apply"}</button>
       </div>
     </div>

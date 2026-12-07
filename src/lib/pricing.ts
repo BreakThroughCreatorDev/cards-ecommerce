@@ -7,7 +7,8 @@ import type {
   SiteSettingsDTO,
 } from "@/types";
 
-export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Money is kept to 3 decimals (Omani rial: 1 OMR = 1000 baisa). */
+export const roundMoney = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
 export const round4 = (n: number) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 
 export function tierDiscountFor(pricing: ProductPricing, quantity: number): number {
@@ -60,7 +61,7 @@ export function calculatePrice({
   // Keep full precision for the line total: print items often cost fractions of a fils per
   // piece, so rounding the unit price first would distort totals at volume.
   const unitRaw = unitBeforeDiscount * (1 - tierDiscountPercent / 100) * (1 - saleDiscountPercent / 100);
-  const flatFees = round2(
+  const flatFees = roundMoney(
     (Number(pricing.setupFee) || 0) + flat + (designRequested ? Number(pricing.designFee) || 0 : 0)
   );
 
@@ -73,7 +74,7 @@ export function calculatePrice({
     saleDiscountPercent,
     unitPrice: round4(unitRaw),
     flatFees,
-    total: round2(unitRaw * qty + flatFees),
+    total: roundMoney(unitRaw * qty + flatFees),
     belowMinimum: qty < (pricing.minQuantity || 1),
   };
 }
@@ -106,7 +107,7 @@ export function calculateCartTotals(
   method: ShippingMethod = "standard",
   itemCount = 1
 ): CartTotals {
-  const subtotal = round2(subtotalRaw);
+  const subtotal = roundMoney(subtotalRaw);
   const { shipping: s, tax } = settings;
   let shipping = 0;
   if (itemCount > 0) {
@@ -119,9 +120,9 @@ export function calculateCartTotals(
   const total = tax.inclusive ? taxable : taxable + taxAmount;
   return {
     subtotal,
-    shipping: round2(shipping),
-    tax: round2(taxAmount),
-    total: round2(total),
-    freeShippingRemaining: round2(Math.max(0, s.freeThreshold - subtotal)),
+    shipping: roundMoney(shipping),
+    tax: roundMoney(taxAmount),
+    total: roundMoney(total),
+    freeShippingRemaining: roundMoney(Math.max(0, s.freeThreshold - subtotal)),
   };
 }

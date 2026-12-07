@@ -81,8 +81,11 @@ const AddressSchema = new Schema(
 const CustomerSchema = new Schema(
   {
     name: { type: String, required: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    // A customer is one email + phone pair, so people sharing an email (e.g. a company inbox)
+    // with different phone numbers stay separate and never overwrite each other's details.
+    email: { type: String, required: true, lowercase: true, trim: true },
     phone: { type: String, default: "" },
+    phoneKey: { type: String, default: "" },
     company: { type: String, default: "" },
     addresses: { type: [AddressSchema], default: [] },
     orderCount: { type: Number, default: 0 },
@@ -90,6 +93,9 @@ const CustomerSchema = new Schema(
   },
   { timestamps: true }
 );
+CustomerSchema.index({ email: 1, phoneKey: 1 }, { unique: true });
+/** Digits only, so "+968 9000 0000" and "96890000000" are the same phone. */
+export const phoneKeyOf = (phone: string | undefined | null) => (phone ?? "").replace(/\D/g, "");
 export const Customer: Model<any> = models.Customer || model("Customer", CustomerSchema);
 
 // ---------- Orders ----------

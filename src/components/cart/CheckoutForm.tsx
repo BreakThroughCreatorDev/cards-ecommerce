@@ -73,7 +73,8 @@ export function CheckoutForm({ paymentMethods }: { paymentMethods: Method[] }) {
     }
     clear();
     if (json.redirectUrl) window.location.href = json.redirectUrl;
-    else router.push(`/order-confirmation/${json.orderNumber}?token=${json.token}`);
+    // wa=1: the confirmation page opens WhatsApp with the order details.
+    else router.push(`/order-confirmation/${json.orderNumber}?token=${json.token}&wa=1`);
   }
 
   const err = (path: string) => {

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Put, Query, 
 import mongoose from "mongoose";
 import { z } from "zod";
 import { categorySchema, optionGroupSchema, pricingSchema, productSchema } from "@/lib/validation";
-import { round2, startingPrice } from "@/lib/pricing";
+import { roundMoney, startingPrice } from "@/lib/pricing";
 import { Category, Product } from "@/models";
 import {
   deriveProductFields,
@@ -203,7 +203,7 @@ export class PricingController {
       const current = Number(p.pricing[field]) || 0;
       let next = mode === "percent" ? current * (1 + value / 100) : value;
       if (field === "discountPercent") next = Math.min(90, Math.max(0, next));
-      p.pricing[field] = round2(Math.max(0, next));
+      p.pricing[field] = roundMoney(Math.max(0, next));
       p.startingPrice = startingPrice(p.toObject().pricing, p.toObject().options);
       await p.save();
     }

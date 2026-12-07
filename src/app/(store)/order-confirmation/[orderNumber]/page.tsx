@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { CheckCircle2, FileText } from "lucide-react";
+import { WhatsAppConfirm } from "@/components/cart/WhatsAppConfirm";
 import { connectDB } from "@/lib/db";
+import { orderConfirmationMessage, whatsappLink, whatsappNumber } from "@/lib/whatsapp";
 import { getOrderForConfirmation } from "@/services/checkout";
 import { getSettings } from "@/services/settings";
 import { formatDateTime, formatPrice } from "@/utils/format";
@@ -24,18 +27,47 @@ export default async function OrderConfirmationPage({
   if (!order) notFound();
   const money = (n: number) => formatPrice(n, order.currency);
 
+  // WhatsApp confirmation: the customer sends the full order to the shop's WhatsApp number.
+  const waNumber = whatsappNumber(settings.contact.whatsapp);
+  let waLink: string | null = null;
+  if (waNumber) {
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host");
+    const origin = host ? `${h.get("x-forwarded-proto") ?? "http"}://${host}` : process.env.NEXT_PUBLIC_SITE_URL || "";
+    const abs = (u: string) => (u.startsWith("http") ? u : `${origin}${u}`);
+    for (const i of order.items) if (i.design) i.design.url = abs(i.design.url);
+    waLink = whatsappLink(
+      waNumber,
+      orderConfirmationMessage(order, {
+        siteName: settings.siteName,
+        money,
+        taxLabel: settings.tax.label,
+        paymentLabel: PAYMENT_LABEL[order.payment.method] ?? order.payment.method,
+        orderUrl: `${origin}/order-confirmation/${order.orderNumber}?token=${token}`,
+      })
+    );
+  }
+
   return (
     <div className="container-x max-w-3xl py-12">
       <div className="text-center">
         <CheckCircle2 className="mx-auto h-16 w-16 text-emerald-500" />
         <h1 className="mt-4 text-3xl font-extrabold">Thank you, {order.contact.name.split(" ")[0]}!</h1>
-        <p className="mt-2 text-ink-700">Your order <strong>{order.orderNumber}</strong> has been received. We&apos;ll contact you at {order.contact.email} with your proof. Please keep this page&apos;s link for your records.</p>
+        <p className="mt-2 text-ink-700">Your order <strong>{order.orderNumber}</strong> has been received. Please keep this page&apos;s link for your records.</p>
         <p className="mt-1 text-sm text-ink-500">Placed {formatDateTime(order.createdAt)}</p>
+        {waLink && (
+          <div className="mt-6 rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-5">
+            <p className="font-bold text-emerald-900">One last step: confirm your order on WhatsApp</p>
+            <p className="mt-1 text-sm text-emerald-800">Your order details are ready in the message. Just press <strong>Send</strong> and our team will reply to confirm.</p>
+            <WhatsAppConfirm link={waLink} />
+          </div>
+        )}
       </div>
 
       <div className="card mt-8 p-6">
         <h2 className="font-bold">What happens next?</h2>
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink-700">
+          {waLink && <li>You send us your order on WhatsApp and we confirm it.</li>}
           <li>Our prepress team checks your files (or starts on your requested design).</li>
           <li>We email you a digital proof for approval.</li>
           <li>Once approved, production begins and we deliver to your address.</li>

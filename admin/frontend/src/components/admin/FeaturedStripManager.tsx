@@ -313,7 +313,7 @@ function TileForm({
           <label className="admin-label">Price ({currency})</label>
           <input
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             className="admin-input"
             value={d.price ?? ""}

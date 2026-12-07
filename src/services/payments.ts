@@ -1,4 +1,5 @@
 import "server-only";
+import { THREE_DECIMAL_CURRENCIES } from "@/utils/format";
 
 /**
  * Payment integration structure.
@@ -42,13 +43,17 @@ const stripeCard: PaymentProvider = {
     const confirmUrl = `${base}/order-confirmation/${order.orderNumber}?token=${order.confirmationToken}`;
     const body = new URLSearchParams({
       mode: "payment",
-      success_url: `${confirmUrl}&paid=1`,
+      success_url: `${confirmUrl}&paid=1&wa=1`,
       cancel_url: `${base}/checkout`,
       customer_email: order.contact.email,
       client_reference_id: order.orderNumber,
       "line_items[0][quantity]": "1",
       "line_items[0][price_data][currency]": order.currency.toLowerCase(),
-      "line_items[0][price_data][unit_amount]": String(Math.round(order.total * 100)),
+      // Smallest currency unit. Stripe counts 3-decimal currencies (OMR, KWD...) in 1/1000s,
+      // rounded to a multiple of 10.
+      "line_items[0][price_data][unit_amount]": THREE_DECIMAL_CURRENCIES.has(order.currency.toUpperCase())
+        ? String(Math.round(order.total * 100) * 10)
+        : String(Math.round(order.total * 100)),
       "line_items[0][price_data][product_data][name]": `Order ${order.orderNumber}`,
     });
     const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {

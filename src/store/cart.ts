@@ -42,10 +42,18 @@ export const useCart = create<CartState>()(
       name: "cart-v1",
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({ items: s.items }),
-      onRehydrateStorage: () => () => useCart.setState({ hydrated: true }),
     }
   )
 );
+
+// Mark the saved cart as loaded. Done after the store exists: localStorage is read synchronously
+// while the store is being created, before `useCart` is assigned, so a callback inside persist()
+// could not reach it and the cart stayed on its loading spinner.
+if (typeof window !== "undefined") {
+  const markHydrated = () => useCart.setState({ hydrated: true });
+  if (useCart.persist.hasHydrated()) markHydrated();
+  else useCart.persist.onFinishHydration(markHydrated);
+}
 
 export const cartCount = (items: CartItem[]) => items.length;
 export const cartSubtotal = (items: CartItem[]) => items.reduce((s, i) => s + i.total, 0);

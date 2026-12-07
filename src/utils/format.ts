@@ -1,9 +1,13 @@
-export function formatPrice(amount: number, currency = "AED") {
+/** Currencies whose minor unit is 1/1000 (Omani rial: 1 OMR = 1000 baisa). */
+export const THREE_DECIMAL_CURRENCIES = new Set(["OMR", "KWD", "BHD", "JOD", "TND"]);
+
+export function formatPrice(amount: number, currency = "OMR") {
   const n = Number.isFinite(amount) ? amount : 0;
-  // Sub-1 unit prices (e.g. AED 0.225 per card) need a third decimal to be meaningful.
-  const max = Math.abs(n) < 1 && n !== 0 ? 3 : 2;
+  const decimals = THREE_DECIMAL_CURRENCIES.has(currency.toUpperCase()) ? 3 : 2;
+  // Tiny per-piece prices (e.g. OMR 0.0236 per card) get one more decimal to stay meaningful.
+  const max = Math.abs(n) < 0.1 && n !== 0 ? decimals + 1 : Math.abs(n) < 1 && n !== 0 ? Math.max(decimals, 3) : decimals;
   return `${currency} ${n.toLocaleString("en-US", {
-    minimumFractionDigits: n % 1 === 0 ? 0 : 2,
+    minimumFractionDigits: n % 1 === 0 ? 0 : decimals,
     maximumFractionDigits: max,
   })}`;
 }

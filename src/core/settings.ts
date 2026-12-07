@@ -10,7 +10,7 @@ export const FALLBACK: SiteSettingsDTO = {
   siteName: "Store",
   tagline: "",
   logoUrl: "",
-  currency: "AED",
+  currency: "OMR",
   announcement: "",
   topLinks: [],
   contact: { email: "", phone: "", whatsapp: "", address: "", hours: "", mapUrl: "" },

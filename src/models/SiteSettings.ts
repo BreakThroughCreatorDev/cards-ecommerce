@@ -7,7 +7,7 @@ const SiteSettingsSchema = new Schema(
     siteName: { type: String, default: "Breakthrough" },
     tagline: String,
     logoUrl: String,
-    currency: { type: String, default: "AED" },
+    currency: { type: String, default: "OMR" },
     announcement: String,
     topLinks: [{ _id: false, label: String, href: String }],
     contact: {

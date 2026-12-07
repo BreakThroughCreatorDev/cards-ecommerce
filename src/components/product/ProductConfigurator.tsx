@@ -154,6 +154,8 @@ export function ProductConfigurator({ product }: { product: ProductDTO }) {
     } else {
       add(line);
       setAdded(true);
+      // Straight to the cart; the order is confirmed on WhatsApp after checkout.
+      router.push("/cart");
     }
   }
 

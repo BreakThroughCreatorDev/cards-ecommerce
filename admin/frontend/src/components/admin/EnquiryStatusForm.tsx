@@ -34,7 +34,7 @@ export function EnquiryStatusForm({ id, status, adminNotes, quotedAmount }: { id
       </div>
       <div>
         <label className="admin-label">Quoted amount</label>
-        <input type="number" step="0.01" min="0" className="admin-input" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Optional" />
+        <input type="number" step="any" min="0" className="admin-input" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Optional" />
       </div>
       <div>
         <label className="admin-label">Internal notes</label>

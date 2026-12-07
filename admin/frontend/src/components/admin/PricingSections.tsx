@@ -8,7 +8,7 @@ import type { OptionGroup, ProductPricing } from "@/types";
 
 type Form = { pricing: ProductPricing; options: OptionGroup[] };
 
-const NumberInput = ({ name, label, step = "0.01", suffix }: { name: string; label: string; step?: string; suffix?: string }) => {
+const NumberInput = ({ name, label, step = "any", suffix }: { name: string; label: string; step?: string; suffix?: string }) => {
   const { register, formState: { errors } } = useFormContext();
   const err = name.split(".").reduce<unknown>((e, k) => (e as Record<string, unknown>)?.[k], errors) as { message?: string } | undefined;
   return (
@@ -92,7 +92,7 @@ function ChoicesEditor({ index }: { index: number }) {
             <tr key={f.id}>
               <td className="py-1 pr-2"><input className="admin-input" {...register(`options.${index}.choices.${ci}.label`)} /></td>
               <td className="py-1 pr-2"><input className="admin-input" {...register(`options.${index}.choices.${ci}.value`)} /></td>
-              <td className="py-1 pr-2"><input type="number" step="0.01" className="admin-input w-24" {...register(`options.${index}.choices.${ci}.priceModifier`, { valueAsNumber: true })} /></td>
+              <td className="py-1 pr-2"><input type="number" step="any" className="admin-input w-24" {...register(`options.${index}.choices.${ci}.priceModifier`, { valueAsNumber: true })} /></td>
               <td className="py-1 pr-2">
                 <select className="admin-input" {...register(`options.${index}.choices.${ci}.modifierType`)}>
                   <option value="percent">% of unit price</option>
