@@ -17,6 +17,9 @@ const { drizzle } = require("drizzle-orm/node-postgres");
 const { migrate } = require("drizzle-orm/node-postgres/migrator");
 
 const url = process.env.DATABASE_URL || "postgres://postgres:postgres@127.0.0.1:5432/cards_ecommerce";
+if (!process.env.DATABASE_URL) {
+  console.warn(`DATABASE_URL is not set (no .env.local in ${process.cwd()}?), so the local default is used.`);
+}
 
 async function main() {
   const pool = new Pool({ connectionString: url, max: 1 });
@@ -30,6 +33,8 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
+  // Drizzle wraps database errors ("Failed query: …"); the reason is in `cause`.
+  const cause = e && e.cause;
+  console.error(cause instanceof Error ? `${cause.message}${cause.code ? ` (${cause.code})` : ""}` : e instanceof Error ? e.message : e);
   process.exitCode = 1;
 });
