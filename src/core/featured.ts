@@ -1,7 +1,8 @@
 // Framework-neutral featured logic, shared by the storefront (src/services/featured.ts adds React's
 // request cache on top) and the NestJS admin backend (admin/backend).
-import { connectDB, serialize } from "@/lib/db";
-import { FeaturedItem, Product } from "@/models";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { db, toDTOs } from "@/lib/db";
+import { featuredItems, products } from "@/db/schema";
 import { getAllCategories } from "@/core/catalog";
 import { resolveTile, toProductRef } from "@/lib/featuredStrip";
 import type { FeaturedItemDTO, FeaturedProductRef, FeaturedTile, ProductDTO } from "@/types";
@@ -10,24 +11,35 @@ export const MAX_STRIP_TILES = 5;
 
 /** Product references (for tile fallbacks) for the given ids, or for every product when omitted. */
 export async function getFeaturedProductRefs(ids?: string[], includeInactive = false): Promise<FeaturedProductRef[]> {
-  await connectDB();
-  const filter: Record<string, unknown> = {};
-  if (ids) filter._id = { $in: ids };
-  if (!includeInactive) filter.isActive = true;
-  const [docs, cats] = await Promise.all([
-    Product.find(filter).select("name slug images startingPrice pricing options category").sort({ name: 1 }).lean(),
+  if (ids && !ids.length) return [];
+  const [rows, cats] = await Promise.all([
+    db
+      .select({
+        id: products.id,
+        name: products.name,
+        slug: products.slug,
+        images: products.images,
+        startingPrice: products.startingPrice,
+        pricing: products.pricing,
+        options: products.options,
+        category: products.category,
+      })
+      .from(products)
+      .where(and(ids ? inArray(products.id, ids) : undefined, includeInactive ? undefined : eq(products.isActive, true)))
+      .orderBy(asc(products.name)),
     getAllCategories(false),
   ]);
   const byId = new Map(cats.map((c) => [c._id, c]));
-  return serialize<ProductDTO[]>(docs).map((p) => {
+  return toDTOs<ProductDTO[]>(rows).map((p) => {
     const c = byId.get(p.category);
     return toProductRef(c ? { ...p, categoryInfo: { name: c.name, slug: c.slug, path: c.path!, icon: c.icon || "", color: c.color || "#e8f0fe" } } : p);
   });
 }
 
 export async function getAllFeaturedItems(): Promise<FeaturedItemDTO[]> {
-  await connectDB();
-  return serialize<FeaturedItemDTO[]>(await FeaturedItem.find().sort({ order: 1, createdAt: 1 }).lean());
+  return toDTOs<FeaturedItemDTO[]>(
+    await db.select().from(featuredItems).orderBy(asc(featuredItems.order), asc(featuredItems.createdAt))
+  );
 }
 
 /**
@@ -35,9 +47,13 @@ export async function getAllFeaturedItems(): Promise<FeaturedItemDTO[]> {
  * so the homepage can fall back to featured products automatically.
  */
 export const getFeaturedTiles = (async (): Promise<FeaturedTile[] | null> => {
-  await connectDB();
-  const items = serialize<FeaturedItemDTO[]>(
-    await FeaturedItem.find({ isActive: true }).sort({ order: 1, createdAt: 1 }).limit(MAX_STRIP_TILES).lean()
+  const items = toDTOs<FeaturedItemDTO[]>(
+    await db
+      .select()
+      .from(featuredItems)
+      .where(eq(featuredItems.isActive, true))
+      .orderBy(asc(featuredItems.order), asc(featuredItems.createdAt))
+      .limit(MAX_STRIP_TILES)
   );
   if (!items.length) return null;
   const ids = items.map((i) => i.product).filter((x): x is string => !!x);

@@ -4,7 +4,18 @@ import { z } from "zod";
 const str = (max = 500) => z.string().trim().max(max);
 const reqStr = (label: string, max = 200) => z.string().trim().min(1, `${label} is required`).max(max);
 const money = z.coerce.number().min(0).max(1_000_000);
-const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
+// Record ids are UUIDs. Ids from before the move to PostgreSQL (24-hex, e.g. in a shopper's saved
+// cart) are converted to their migrated UUID (same rule as normalizeId in src/lib/db.ts, which isn't
+// imported here because this file also runs in the browser).
+const objectId = z
+  .string()
+  .trim()
+  .transform((v) => {
+    if (!/^[a-f\d]{24}$/i.test(v)) return v.toLowerCase();
+    const h = v.toLowerCase();
+    return `00000000-${h.slice(0, 4)}-${h.slice(4, 8)}-${h.slice(8, 12)}-${h.slice(12)}`;
+  })
+  .pipe(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "Invalid id"));
 const slug = z
   .string()
   .trim()

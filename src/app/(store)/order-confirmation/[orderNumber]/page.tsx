@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { CheckCircle2, FileText } from "lucide-react";
 import { WhatsAppConfirm } from "@/components/cart/WhatsAppConfirm";
-import { connectDB } from "@/lib/db";
 import { orderConfirmationMessage, whatsappLink, whatsappNumber } from "@/lib/whatsapp";
 import { getOrderForConfirmation } from "@/services/checkout";
 import { getSettings } from "@/services/settings";
@@ -22,7 +21,6 @@ export default async function OrderConfirmationPage({
   searchParams: Promise<{ token?: string }>;
 }) {
   const [{ orderNumber }, { token }] = await Promise.all([params, searchParams]);
-  await connectDB();
   const [order, settings] = await Promise.all([getOrderForConfirmation(orderNumber, token ?? ""), getSettings()]);
   if (!order) notFound();
   const money = (n: number) => formatPrice(n, order.currency);

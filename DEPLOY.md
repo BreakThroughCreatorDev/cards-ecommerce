@@ -1,6 +1,6 @@
 # Deploying to Vercel (free)
 
-The project deploys as **three Vercel projects from the same GitHub repo**, plus a free **MongoDB Atlas** database:
+The project deploys as **three Vercel projects from the same GitHub repo**, plus a free **PostgreSQL** database (these steps use [Neon](https://neon.tech); any PostgreSQL 15+ host works, e.g. Supabase or Vercel's Neon integration):
 
 | Vercel project | Root Directory | What it is |
 | --- | --- | --- |
@@ -12,37 +12,41 @@ The project deploys as **three Vercel projects from the same GitHub repo**, plus
 
 Free-plan limits worth knowing:
 - **Uploads are limited to 4 MB** (Vercel accepts at most 4.5 MB per request). Set `MAX_UPLOAD_MB=4` as below.
-- **Atlas free storage is 512 MB** in total. Uploaded files are stored in the database, so large PDFs fill it fastest.
+- **Neon's free storage is 0.5 GB** per project. Uploaded files are stored in the database, so large PDFs fill it fastest.
 
 ---
 
-## 1. Create the database (MongoDB Atlas, free)
+## 1. Create the database (Neon, free)
 
-1. Sign up at <https://www.mongodb.com/cloud/atlas/register>.
-2. **Create a cluster** → choose **Free (M0)** → provider **AWS**, region **N. Virginia (us-east-1)**. This is the same region as Vercel's default, which keeps it fast.
-3. **Database Access** → *Add New Database User* → choose a username and a strong password (letters and numbers only is simplest) → role *Read and write to any database*.
-4. **Network Access** → *Add IP Address* → **Allow access from anywhere** (`0.0.0.0/0`). Vercel's servers don't have fixed addresses.
-5. **Connect** → *Drivers* → copy the connection string. Insert your password, and add the database name **`cards-ecommerce`** after `.net/`:
+1. Sign up at <https://neon.tech>.
+2. **Create a project** → PostgreSQL 16 or newer → region **AWS US East 1 (N. Virginia)**. This is the same region as Vercel's default, which keeps it fast.
+3. On the project dashboard, click **Connect**, turn **Connection pooling** on, and copy the connection string. It looks like:
    ```
-   mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/cards-ecommerce?retryWrites=true&w=majority
+   postgresql://USER:PASSWORD@ep-xxxx-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require
    ```
+   The pooled address (with `-pooler`) suits Vercel, which opens many short-lived connections.
 
-## 2. Copy your current data into Atlas
+## 2. Create the tables and copy your data
 
-On your computer, in the project folder, with your local MongoDB running:
+On your computer, in the project folder:
 
 ```bash
 # PowerShell
-$env:TARGET_MONGODB_URI="mongodb+srv://USER:PASSWORD@cluster0.xxxxx.mongodb.net/cards-ecommerce?retryWrites=true&w=majority"; npm run db:copy
+$env:DATABASE_URL="postgresql://USER:PASSWORD@ep-xxxx-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require"
+npm run db:migrate          # creates the tables
+npm run db:from-mongo       # copies everything from MongoDB (MONGODB_URI in .env.local)
 ```
 ```bash
 # Git Bash / macOS / Linux
-TARGET_MONGODB_URI="mongodb+srv://..." npm run db:copy
+export DATABASE_URL="postgresql://..."
+npm run db:migrate && npm run db:from-mongo
 ```
 
-This copies products, categories, settings, content, the admin account and your uploaded photos. Running it again skips what's already there (`--force` replaces it).
+`db:from-mongo` copies products, categories, settings, content, customers, orders, enquiries, the admin account and your uploaded files (from MongoDB, or from the `uploads/` folder). Records keep their identity, so links between them still work. It refuses to run on a database that already has data; add `-- --force` to replace it.
 
-*Starting fresh instead?* Put the Atlas string in `MONGODB_URI` in `.env.local` and run `npm run seed`.
+*Starting fresh instead?* Run `npm run db:migrate` then `npm run seed`.
+
+Run `npm run db:migrate` again (with the hosted `DATABASE_URL`) whenever an update adds a new file to `drizzle/`.
 
 ## 3. Generate a secret for admin sign-in
 
@@ -61,7 +65,7 @@ Sign up at <https://vercel.com/signup> with GitHub. For each project: **Add New 
 
   | Name | Value |
   | --- | --- |
-  | `MONGODB_URI` | your Atlas string |
+  | `DATABASE_URL` | your Neon connection string |
   | `AUTH_SECRET` | the secret from step 3 |
   | `NEXT_PUBLIC_ADMIN_URL` | `https://breakthrough-admin.vercel.app` |
   | `MAX_UPLOAD_MB` | `4` |
@@ -83,7 +87,7 @@ Sign up at <https://vercel.com/signup> with GitHub. For each project: **Add New 
 
   | Name | Value |
   | --- | --- |
-  | `MONGODB_URI` | your Atlas string |
+  | `DATABASE_URL` | your Neon connection string |
   | `NEXT_PUBLIC_SITE_URL` | `https://breakthrough-shop.vercel.app` |
   | `NEXT_PUBLIC_ADMIN_URL` | `https://breakthrough-admin.vercel.app` |
   | `MAX_UPLOAD_MB` | `4` |
@@ -105,5 +109,5 @@ Every `git push` to `main` redeploys all three projects automatically.
 | --- | --- |
 | Admin pages show an error | Check `ADMIN_API_URL` in `breakthrough-admin` matches the API project's address, then redeploy. |
 | Sign-in says "Cross-origin request blocked" | `NEXT_PUBLIC_ADMIN_URL` in `breakthrough-admin-api` must be the admin address exactly (https, no trailing slash). |
-| "Something went wrong" everywhere | `MONGODB_URI` is wrong or Atlas Network Access doesn't allow `0.0.0.0/0`. Check the project's *Logs*. |
+| "Something went wrong" everywhere | Open `https://breakthrough-shop.vercel.app/api/health`: it says whether `DATABASE_URL` is set, reachable and has its tables, with a hint. Check the project's *Logs*. |
 | Upload fails | Files must be under 4 MB on Vercel's free plan. |

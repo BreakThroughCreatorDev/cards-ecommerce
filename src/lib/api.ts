@@ -2,11 +2,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ZodError, type ZodTypeAny, type z } from "zod";
-import mongoose from "mongoose";
 import { ADMIN_COOKIE, verifySession, type AdminSession } from "./auth";
-import { connectDB } from "./db";
+import { isId } from "./db";
 
-import { HttpError } from "./errors";
+import { databaseErrorResponse, HttpError } from "./errors";
 export { HttpError };
 
 export const ok = (data: unknown, init?: number) =>
@@ -22,24 +21,16 @@ export function handleError(err: unknown) {
       { status: 422 }
     );
   }
-  if (err instanceof mongoose.Error.ValidationError) {
-    return NextResponse.json({ error: err.message }, { status: 422 });
-  }
-  if (typeof err === "object" && err && "code" in err && (err as { code: number }).code === 11000) {
-    return NextResponse.json(
-      { error: "A record with this slug/email already exists." },
-      { status: 409 }
-    );
-  }
+  const dbError = databaseErrorResponse(err);
+  if (dbError) return NextResponse.json({ error: dbError.error }, { status: dbError.status });
   console.error(err);
   return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
 }
 
-/** Wrap a handler: connects to the DB and turns thrown errors into JSON responses. */
+/** Wrap a handler: turns thrown errors into JSON responses. */
 export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A) => {
     try {
-      await connectDB();
       return await fn(...args);
     } catch (err) {
       return handleError(err);
@@ -69,6 +60,6 @@ export async function parseBody<S extends ZodTypeAny>(req: Request, schema: S): 
   return schema.parse(json);
 }
 
-export function assertObjectId(id: string) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, "Invalid id");
+export function assertId(id: string) {
+  if (!isId(id)) throw new HttpError(400, "Invalid id");
 }

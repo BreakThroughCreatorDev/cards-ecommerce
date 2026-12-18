@@ -1,7 +1,8 @@
 // Framework-neutral settings logic, shared by the storefront (src/services/settings.ts adds React's
 // request cache on top) and the NestJS admin backend (admin/backend).
-import { connectDB, serialize } from "@/lib/db";
-import { SiteSettings } from "@/models";
+import { eq, sql } from "drizzle-orm";
+import { db, serialize } from "@/lib/db";
+import { siteSettings } from "@/db/schema";
 import type { SiteSettingsDTO } from "@/types";
 
 // Structural fallbacks only — real business details live in the database
@@ -50,14 +51,27 @@ export function mergeSettings(doc: Partial<SiteSettingsDTO> | null): SiteSetting
 
 export const loadSettings = (async (): Promise<SiteSettingsDTO> => {
   try {
-    await connectDB();
-    const doc = await SiteSettings.findOne({ key: "main" }).lean();
-    return mergeSettings(doc ? serialize<SiteSettingsDTO>(doc) : null);
+    const [row] = await db.select({ data: siteSettings.data }).from(siteSettings).where(eq(siteSettings.key, "main")).limit(1);
+    return mergeSettings(row ? serialize<SiteSettingsDTO>(row.data) : null);
   } catch (e) {
     console.error("Failed to load settings", e);
     return FALLBACK;
   }
 });
+
+/**
+ * Saves settings sections. Top-level fields given here replace the stored ones; fields not given
+ * are kept (e.g. saving the Featured strip header leaves the rest of the settings alone).
+ */
+export async function saveSettings(patch: Partial<SiteSettingsDTO>) {
+  await db
+    .insert(siteSettings)
+    .values({ key: "main", data: patch })
+    .onConflictDoUpdate({
+      target: siteSettings.key,
+      set: { data: sql`${siteSettings.data} || excluded.data`, updatedAt: new Date() },
+    });
+}
 
 /** Payment methods currently available to customers (card requires keys + toggle). */
 export function availablePaymentMethods(s: SiteSettingsDTO) {

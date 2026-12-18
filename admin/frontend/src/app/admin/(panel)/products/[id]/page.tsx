@@ -7,7 +7,7 @@ export const metadata = { title: "Edit product" };
 
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[a-f\d]{24}$/i.test(id)) notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const doc = await backend<Record<string, unknown>>(`/products/${id}`);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { categoryPath, startingPrice, createdAt, updatedAt, __v, rating, reviewCount, popularity, ...product } = doc;

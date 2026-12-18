@@ -1,20 +1,20 @@
 // Framework-neutral catalog logic, shared by the storefront (src/services/catalog.ts adds React's
 // request cache on top) and the NestJS admin backend (admin/backend).
-import mongoose from "mongoose";
-import { connectDB, serialize } from "@/lib/db";
-import { Category, Product } from "@/models";
-import { escapeRegex } from "@/utils/format";
+import { and, arrayContains, asc, desc, eq, gte, ilike, lte, ne, or, sql, count, type SQL } from "drizzle-orm";
+import { db, isId, likeContains, toDTO, toDTOs } from "@/lib/db";
+import { categories, products } from "@/db/schema";
 import { startingPrice } from "@/lib/pricing";
 import type { CategoryDTO, ProductDTO } from "@/types";
 
 // ---------------------------------------------------------------- Categories
 
 export const getAllCategories = (async (activeOnly = true): Promise<CategoryDTO[]> => {
-  await connectDB();
-  const docs = await Category.find(activeOnly ? { isActive: true } : {})
-    .sort({ order: 1, name: 1 })
-    .lean();
-  const cats = serialize<CategoryDTO[]>(docs).map((c) => ({ ...c, parent: c.parent ?? null }));
+  const rows = await db
+    .select()
+    .from(categories)
+    .where(activeOnly ? eq(categories.isActive, true) : undefined)
+    .orderBy(asc(categories.order), asc(categories.name));
+  const cats = toDTOs<CategoryDTO[]>(rows);
   // Compute full URL paths (parents first)
   const byId = new Map(cats.map((c) => [c._id, c]));
   const pathOf = (c: CategoryDTO, guard = 0): string => {
@@ -67,19 +67,17 @@ export async function resolveCategoryBySlugs(slugs: string[]) {
   return { category: current, trail, children, all: cats };
 }
 
-/** The category id plus all ancestor ids — stored on products as categoryPath. */
-export async function computeCategoryPath(categoryId: string) {
-  await connectDB();
-  const path: mongoose.Types.ObjectId[] = [];
-  let cur = await Category.findById(categoryId).lean<{ _id: mongoose.Types.ObjectId; parent: mongoose.Types.ObjectId | null }>();
-  let guard = 0;
-  while (cur && guard++ < 10) {
-    path.unshift(cur._id);
-    cur = cur.parent
-      ? await Category.findById(cur.parent).lean<{ _id: mongoose.Types.ObjectId; parent: mongoose.Types.ObjectId | null }>()
-      : null;
-  }
-  return path;
+/** The category id plus all ancestor ids (root first) — stored on products as categoryPath. */
+export async function computeCategoryPath(categoryId: string): Promise<string[]> {
+  if (!isId(categoryId)) return [];
+  const rows = await db.execute<{ id: string }>(sql`
+    with recursive up(id, parent, depth) as (
+      select id, parent, 0 from ${categories} where id = ${categoryId}
+      union all
+      select c.id, c.parent, up.depth + 1 from ${categories} c join up on c.id = up.parent where up.depth < 10
+    )
+    select id from up order by depth desc`);
+  return rows.rows.map((r) => r.id);
 }
 
 // ---------------------------------------------------------------- Products
@@ -99,54 +97,62 @@ export interface ProductQuery {
   includeInactive?: boolean;
 }
 
-const SORTS: Record<SortKey, Record<string, 1 | -1>> = {
-  popular: { popularity: -1, createdAt: -1 },
-  newest: { createdAt: -1 },
-  price_asc: { startingPrice: 1 },
-  price_desc: { startingPrice: -1 },
-  name: { name: 1 },
+const SORTS: Record<SortKey, SQL[]> = {
+  popular: [desc(products.popularity), desc(products.createdAt)],
+  newest: [desc(products.createdAt)],
+  price_asc: [asc(products.startingPrice)],
+  price_desc: [desc(products.startingPrice)],
+  name: [asc(products.name)],
 };
 
+/** Products whose category is this one or any of its subcategories. */
+export const inCategory = (categoryId: string) => arrayContains(products.categoryPath, [categoryId]);
+
 export async function listProducts(query: ProductQuery = {}) {
-  await connectDB();
-  const filter: Record<string, unknown> = {};
-  if (!query.includeInactive) filter.isActive = true;
-  if (query.categoryId && mongoose.isValidObjectId(query.categoryId)) {
-    filter.categoryPath = new mongoose.Types.ObjectId(query.categoryId);
+  const where: (SQL | undefined)[] = [];
+  if (!query.includeInactive) where.push(eq(products.isActive, true));
+  if (query.categoryId && isId(query.categoryId)) where.push(inCategory(query.categoryId));
+  if (query.featured) where.push(eq(products.isFeatured, true));
+  if (query.inStock) where.push(eq(products.inStock, true));
+  if (query.q?.trim()) {
+    const pattern = likeContains(query.q.trim().slice(0, 80));
+    where.push(
+      or(
+        ilike(products.name, pattern),
+        ilike(products.shortDescription, pattern),
+        ilike(products.sku, pattern),
+        sql`array_to_string(${products.tags}, ' ') ilike ${pattern}`
+      )
+    );
   }
-  if (query.featured) filter.isFeatured = true;
-  if (query.inStock) filter.inStock = true;
-  if (query.q) {
-    const rx = new RegExp(escapeRegex(query.q.trim().slice(0, 80)), "i");
-    filter.$or = [{ name: rx }, { shortDescription: rx }, { tags: rx }, { sku: rx }];
-  }
-  const price: Record<string, number> = {};
-  if (Number.isFinite(query.minPrice)) price.$gte = query.minPrice!;
-  if (Number.isFinite(query.maxPrice)) price.$lte = query.maxPrice!;
-  if (Object.keys(price).length) filter.startingPrice = price;
+  if (Number.isFinite(query.minPrice)) where.push(gte(products.startingPrice, query.minPrice!));
+  if (Number.isFinite(query.maxPrice)) where.push(lte(products.startingPrice, query.maxPrice!));
+  const filter = and(...where);
 
   const limit = Math.min(Math.max(query.limit ?? 24, 1), 100);
   const page = Math.max(query.page ?? 1, 1);
-  const [items, total] = await Promise.all([
-    Product.find(filter)
-      .sort(SORTS[query.sort ?? "popular"] ?? SORTS.popular)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean(),
-    Product.countDocuments(filter),
+  const [items, [{ total }]] = await Promise.all([
+    db
+      .select()
+      .from(products)
+      .where(filter)
+      .orderBy(...(SORTS[query.sort ?? "popular"] ?? SORTS.popular), asc(products.id))
+      .offset((page - 1) * limit)
+      .limit(limit),
+    db.select({ total: count() }).from(products).where(filter),
   ]);
   return {
-    items: await attachCategoryInfo(serialize<ProductDTO[]>(items)),
+    items: await attachCategoryInfo(toDTOs<ProductDTO[]>(items)),
     total,
     page,
     pages: Math.max(1, Math.ceil(total / limit)),
   };
 }
 
-async function attachCategoryInfo(products: ProductDTO[]) {
+async function attachCategoryInfo(list: ProductDTO[]) {
   const cats = await getAllCategories(false);
   const byId = new Map(cats.map((c) => [c._id, c]));
-  return products.map((p) => {
+  return list.map((p) => {
     const c = byId.get(p.category);
     return c
       ? { ...p, categoryInfo: { name: c.name, slug: c.slug, path: c.path!, icon: c.icon || "", color: c.color || "#e8f0fe" } }
@@ -155,24 +161,26 @@ async function attachCategoryInfo(products: ProductDTO[]) {
 }
 
 export const getProductBySlug = (async (slug: string) => {
-  await connectDB();
-  const doc = await Product.findOne({ slug, isActive: true }).lean();
+  const [row] = await db
+    .select()
+    .from(products)
+    .where(and(eq(products.slug, slug), eq(products.isActive, true)))
+    .limit(1);
+  const doc = toDTO<ProductDTO>(row);
   if (!doc) return null;
-  const [p] = await attachCategoryInfo([serialize<ProductDTO>(doc)]);
+  const [p] = await attachCategoryInfo([doc]);
   return p;
 });
 
 export async function getRelatedProducts(product: ProductDTO, limit = 4) {
-  await connectDB();
-  const docs = await Product.find({
-    isActive: true,
-    _id: { $ne: product._id },
-    categoryPath: product.categoryPath[product.categoryPath.length - 2] ?? product.category,
-  })
-    .sort({ popularity: -1 })
-    .limit(limit)
-    .lean();
-  return attachCategoryInfo(serialize<ProductDTO[]>(docs));
+  const categoryId = product.categoryPath[product.categoryPath.length - 2] ?? product.category;
+  const rows = await db
+    .select()
+    .from(products)
+    .where(and(eq(products.isActive, true), ne(products.id, product._id), inCategory(categoryId)))
+    .orderBy(desc(products.popularity), asc(products.id))
+    .limit(limit);
+  return attachCategoryInfo(toDTOs<ProductDTO[]>(rows));
 }
 
 /** Keep denormalised fields in sync whenever a product is created/updated. */
@@ -188,18 +196,23 @@ export async function deriveProductFields(input: {
 
 /** Product names for enquiry-form suggestions. */
 export const getProductNames = (async () => {
-  await connectDB();
-  const docs = await Product.find({ isActive: true }).select("name").sort({ name: 1 }).lean<{ name: string }[]>();
-  return [...new Set(docs.map((d) => d.name))];
+  const rows = await db
+    .selectDistinct({ name: products.name })
+    .from(products)
+    .where(eq(products.isActive, true))
+    .orderBy(asc(products.name));
+  return rows.map((r) => r.name);
 });
 
 /** After a category moves to a new parent, rebuild categoryPath for every affected product. */
 export async function refreshProductPathsUnder(categoryId: string) {
-  await connectDB();
-  const products = await Product.find({ categoryPath: categoryId }).select("_id category").lean<{ _id: string; category: string }[]>();
-  for (const p of products) {
-    const path = await computeCategoryPath(String(p.category));
-    await Product.updateOne({ _id: p._id }, { $set: { categoryPath: path } });
+  const rows = await db
+    .select({ id: products.id, category: products.category })
+    .from(products)
+    .where(inCategory(categoryId));
+  for (const p of rows) {
+    const path = await computeCategoryPath(p.category);
+    await db.update(products).set({ categoryPath: path }).where(eq(products.id, p.id));
   }
 }
 

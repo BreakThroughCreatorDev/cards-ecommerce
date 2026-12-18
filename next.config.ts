@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["mongoose"],
+  serverExternalPackages: ["pg"],
   experimental: {
     serverActions: { bodySizeLimit: "25mb" },
   },

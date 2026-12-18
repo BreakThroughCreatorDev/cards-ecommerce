@@ -12,8 +12,11 @@ import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 config({ quiet: true });
 
-import mongoose from "mongoose";
+import { eq, isNotNull } from "drizzle-orm";
+import { closeDb, db } from "../src/lib/db";
+import { banners, categories, faqs, featuredItems, pages, products, promotions, siteSettings } from "../src/db/schema";
 import { round4, roundMoney, startingPrice } from "../src/lib/pricing";
+import type { OptionGroup } from "../src/types";
 
 const [FROM, TO, RATE_RAW] = process.argv.slice(2);
 const RATE = Number(RATE_RAW);
@@ -21,22 +24,20 @@ const DRY = process.argv.includes("--dry");
 
 async function main() {
   if (!FROM || !TO || !(RATE > 0)) throw new Error("Usage: tsx scripts/convert-currency.ts FROM TO RATE [--dry]");
-  await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/cards-ecommerce");
-  const db = mongoose.connection.db!;
-
-  const settings = await db.collection("sitesettings").findOne({ key: "main" });
-  if (!settings) throw new Error("No site settings found.");
+  const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, "main")).limit(1);
+  if (!row) throw new Error("No site settings found.");
+  const settings = row.data as { currency?: string; shipping?: Record<string, number> };
   if (settings.currency !== FROM) throw new Error(`Store currency is ${settings.currency}, not ${FROM}. Nothing changed.`);
 
-  const money = (n: unknown) => (typeof n === "number" ? roundMoney(n * RATE) : n);
-  const unit = (n: unknown) => (typeof n === "number" ? round4(n * RATE) : n);
+  const money = <T,>(n: T) => (typeof n === "number" ? roundMoney(n * RATE) : n) as T;
+  const unit = <T,>(n: T) => (typeof n === "number" ? round4(n * RATE) : n) as T;
 
   // Products
-  const products = await db.collection("products").find({}).toArray();
+  const list = await db.select().from(products);
   let sample = "";
-  for (const p of products) {
+  for (const p of list) {
     const pricing = { ...p.pricing, basePrice: unit(p.pricing.basePrice), setupFee: money(p.pricing.setupFee), designFee: money(p.pricing.designFee) };
-    const options = (p.options ?? []).map((g: { choices?: { priceModifier?: number; modifierType?: string }[] }) => ({
+    const options: OptionGroup[] = (p.options ?? []).map((g) => ({
       ...g,
       choices: (g.choices ?? []).map((c) => ({
         ...c,
@@ -45,34 +46,37 @@ async function main() {
     }));
     const from = startingPrice(pricing, options);
     if (!sample) sample = `${p.name}: from ${FROM} ${p.startingPrice} → ${TO} ${from}`;
-    if (!DRY) await db.collection("products").updateOne({ _id: p._id }, { $set: { pricing, options, startingPrice: from } });
+    if (!DRY) await db.update(products).set({ pricing, options, startingPrice: from }).where(eq(products.id, p.id));
   }
-  console.log(`- products: ${products.length} converted (e.g. ${sample})`);
+  console.log(`- products: ${list.length} converted (e.g. ${sample})`);
 
   // Featured strip tiles with their own price
-  const tiles = await db.collection("featureditems").find({ price: { $type: "number" } }).toArray();
-  for (const t of tiles) if (!DRY) await db.collection("featureditems").updateOne({ _id: t._id }, { $set: { price: money(t.price) } });
+  const tiles = await db.select().from(featuredItems).where(isNotNull(featuredItems.price));
+  for (const t of tiles) if (!DRY) await db.update(featuredItems).set({ price: money(t.price) }).where(eq(featuredItems.id, t.id));
   console.log(`- featured strip tiles with a price: ${tiles.length} converted`);
 
   // Settings: currency label and shipping
   const s = settings.shipping ?? {};
   const shipping = { ...s, standardCharge: money(s.standardCharge), expressCharge: money(s.expressCharge), freeThreshold: money(s.freeThreshold) };
   console.log(`- shipping: standard ${s.standardCharge}→${shipping.standardCharge}, express ${s.expressCharge}→${shipping.expressCharge}, free over ${s.freeThreshold}→${shipping.freeThreshold}`);
-  if (!DRY) await db.collection("sitesettings").updateOne({ _id: settings._id }, { $set: { currency: TO, shipping } });
+  if (!DRY) await db.update(siteSettings).set({ data: { ...row.data, currency: TO, shipping } }).where(eq(siteSettings.key, "main"));
   console.log(`- currency: ${FROM} → ${TO}`);
 
   // Free text that still mentions the old currency (edit these by hand in the admin).
-  for (const name of ["sitesettings", "banners", "promotions", "featureditems", "products", "categories", "pages", "faqs"]) {
-    const docs = await db.collection(name).find({}).toArray().catch(() => []);
-    const hits = docs.filter((d) => JSON.stringify(d).includes(FROM)).map((d) => d.title || d.name || d.key || String(d._id));
+  const tables = { site_settings: siteSettings, banners, promotions, featured_items: featuredItems, products, categories, pages, faqs };
+  for (const [name, table] of Object.entries(tables)) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const docs: any[] = await db.select().from(table as typeof banners);
+    const hits = docs.filter((d) => JSON.stringify(d).includes(FROM)).map((d) => d.title || d.name || d.key || d.id);
     if (hits.length) console.log(`  ! "${FROM}" still appears in ${name}: ${hits.slice(0, 8).join(", ")}`);
   }
 
-  await mongoose.disconnect();
   console.log(DRY ? "\nDry run: nothing was saved." : "\nDone ✔");
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+main()
+  .catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  })
+  .finally(closeDb);

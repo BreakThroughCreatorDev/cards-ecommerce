@@ -2,26 +2,29 @@
  * homepage content, content pages and the first admin account.
  *
  *   npm run seed            → seeds only empty collections (safe to re-run)
- *   npm run seed -- --reset → wipes catalog + content first (keeps uploads/customers/enquiries)
+ *   npm run seed -- --reset → wipes catalog + content first (keeps uploads/customers/enquiries/orders)
+ *
+ * Run `npm run db:migrate` first so the tables exist.
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
-import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
+import { count, eq } from "drizzle-orm";
+import { closeDb, DATABASE_URL, db } from "../src/lib/db";
 import {
-  AdminUser,
-  Banner,
-  Category,
-  Faq,
-  FeaturedItem,
-  Page,
-  Product,
-  Promotion,
-  SiteSettings,
-  Testimonial,
-} from "../src/models";
+  adminUsers,
+  banners,
+  categories,
+  faqs,
+  featuredItems,
+  pages,
+  products,
+  promotions,
+  siteSettings,
+  testimonials,
+} from "../src/db/schema";
 import { startingPrice } from "../src/lib/pricing";
 import { seedFeatured } from "./seed-featured";
 import { seedBannerImages } from "./seed-banner-images";
@@ -333,33 +336,42 @@ const TEMPLATE_COPY: Record<Template, { specs: [string, string][]; faqs: [string
 
 // ------------------------------------------------------------------ main
 async function main() {
-  const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/cards-ecommerce";
-  await mongoose.connect(uri);
-  console.log(`Connected to ${uri.replace(/\/\/[^@]*@/, "//***@")}`);
+  console.log(`Seeding ${DATABASE_URL.replace(/\/\/[^@]*@/, "//***@")}`);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isEmpty = async (table: any) => (await db.select({ n: count() }).from(table))[0].n === 0;
 
   if (RESET) {
-    await Promise.all([Category, Product, Banner, Testimonial, Promotion, Faq, Page, SiteSettings, FeaturedItem].map((m) => m.deleteMany({})));
-    console.log("Reset catalog and content collections");
+    await db.transaction(async (tx) => {
+      for (const t of [featuredItems, banners, testimonials, promotions, faqs, pages, siteSettings]) await tx.delete(t);
+      await tx.delete(products);
+      // Children before parents (the parent link doesn't cascade).
+      for (let left = 1; left > 0; ) {
+        await tx.execute(`delete from categories c where not exists (select 1 from categories k where k.parent = c.id)`);
+        left = (await tx.select({ n: count() }).from(categories))[0].n;
+      }
+    });
+    console.log("Reset catalog and content tables");
   }
 
   // --- Admin
   const email = (process.env.ADMIN_EMAIL || "admin@example.com").toLowerCase();
-  if (!(await AdminUser.exists({ email }))) {
+  const [admin] = await db.select({ id: adminUsers.id }).from(adminUsers).where(eq(adminUsers.email, email)).limit(1);
+  if (!admin) {
     const password = process.env.ADMIN_PASSWORD;
     if (!password || password.length < 8) throw new Error("Set ADMIN_PASSWORD (min 8 chars) in .env.local");
-    await AdminUser.create({ name: "Store Admin", email, role: "owner", passwordHash: await bcrypt.hash(password, 12) });
+    await db.insert(adminUsers).values({ name: "Store Admin", email, role: "owner", passwordHash: await bcrypt.hash(password, 12) });
     console.log(`Created admin ${email}`);
   }
 
   // --- Catalog
-  if ((await Category.countDocuments()) === 0) {
+  if (await isEmpty(categories)) {
     const usedSlugs = new Set<string>();
     let productCount = 0;
 
-    const createNode = async (node: Node, parent: mongoose.Types.ObjectId | null, ancestors: mongoose.Types.ObjectId[], order: number, root: Root) => {
+    const createNode = async (node: Node, parent: string | null, ancestors: string[], order: number, root: Root) => {
       const isRoot = !parent;
       const r = node as Root;
-      const cat = await Category.create({
+      const [cat] = await db.insert(categories).values({
         name: node.name,
         shortName: isRoot ? r.shortName : "",
         tagline: isRoot ? r.tagline : "",
@@ -369,10 +381,10 @@ async function main() {
         color: root.color,
         parent,
         order,
-      });
-      const path = [...ancestors, cat._id];
+      }).returning({ id: categories.id });
+      const path = [...ancestors, cat.id];
       if (node.children) {
-        for (const [i, child] of node.children.entries()) await createNode(child, cat._id, path, i, root);
+        for (const [i, child] of node.children.entries()) await createNode(child, cat.id, path, i, root);
       }
       if (node.template && node.seed) {
         let slug = slugify(node.name);
@@ -391,11 +403,11 @@ async function main() {
         };
         const copy = TEMPLATE_COPY[node.template];
         const name = slug.startsWith("corporate-") ? `Corporate ${node.name}` : slug.startsWith("stationery-") ? `Printed ${node.name}` : node.name;
-        await Product.create({
+        await db.insert(products).values({
           name: slug === "mugs" ? "Printed Mugs" : name,
           slug: slug === "mugs" ? "printed-mugs" : slug,
           sku: `PH-${String(++productCount).padStart(3, "0")}`,
-          category: cat._id,
+          category: cat.id,
           categoryPath: path,
           shortDescription: `Custom ${node.name.toLowerCase()} ${copy.blurb}.`,
           description: `Our custom ${node.name.toLowerCase()} are ${copy.blurb}.\n\nChoose your options, see the price update instantly, then upload your artwork or let our in-house designers create it for you. Every file is checked by our prepress team before printing, and you'll receive a proof for approval.\n\nNeed a large quantity or a special size? Request a bulk quote and we'll get back to you within 2 hours.`,
@@ -427,13 +439,12 @@ async function main() {
     };
 
     for (const [i, root] of CATALOG.entries()) await createNode(root, null, [], i, root);
-    console.log(`Created ${await Category.countDocuments()} categories and ${productCount} products`);
+    console.log(`Created ${(await db.select({ n: count() }).from(categories))[0].n} categories and ${productCount} products`);
   }
 
   // --- Settings
-  if (!(await SiteSettings.exists({ key: "main" }))) {
-    await SiteSettings.create({
-      key: "main",
+  if (await isEmpty(siteSettings)) {
+    await db.insert(siteSettings).values({ key: "main", data: {
       siteName: "Breakthrough",
       tagline: "Custom printing, delivered across the UAE",
       currency: "AED",
@@ -482,12 +493,12 @@ async function main() {
         title: "Breakthrough — Custom Printing Online in the UAE",
         description: "Business cards, apparel, packaging, corporate gifts, banners and signage. Live pricing, upload your design, fast delivery.",
       },
-    });
+    } });
     console.log("Created site settings");
   }
 
-  if ((await Banner.countDocuments()) === 0) {
-    await Banner.insertMany([
+  if (await isEmpty(banners)) {
+    await db.insert(banners).values([
       { badge: "This week's offer · 20% off", title: "Business Cards that make the first impression", subtitle: "Matte, gloss or UV finish. Live price calculator, upload your own design or let our team create one.", ctaLabel: "Shop Business Cards", ctaLink: "/product/business-cards", secondaryCtaLabel: "Request a Design", secondaryCtaLink: "/design-services", theme: "blue", illustration: "cards", order: 0 },
       { badge: "New · Embroidery available", title: "Team T-shirts printed your way", subtitle: "DTF, screen print or embroidery. Mix sizes and colours in one order.", ctaLabel: "Shop Apparel", ctaLink: "/apparels", secondaryCtaLabel: "Bulk Quote", secondaryCtaLink: "/bulk-order", theme: "dark", illustration: "apparel", order: 1 },
       { badge: "Packaging", title: "Branded boxes & bags that wow", subtitle: "Custom sizes, eco kraft or premium rigid boards — from 100 pieces.", ctaLabel: "Shop Packaging", ctaLink: "/packaging", secondaryCtaLabel: "Get a Quote", secondaryCtaLink: "/bulk-order", theme: "green", illustration: "packaging", order: 2 },
@@ -495,16 +506,16 @@ async function main() {
     ]);
   }
 
-  if ((await Promotion.countDocuments()) === 0) {
-    await Promotion.insertMany([
+  if (await isEmpty(promotions)) {
+    await db.insert(promotions).values([
       { title: "Free delivery over AED 199", description: "On all standard deliveries across the UAE.", icon: "🚚", color: "#e8f0fe", order: 0 },
       { title: "10% off first order", description: "Use the code at checkout or mention it in your quote.", code: "WELCOME10", icon: "🎉", color: "#fff4e6", order: 1 },
       { title: "Free design check", description: "Every file is checked by our prepress team.", icon: "✅", color: "#e6f4ea", order: 2 },
     ]);
   }
 
-  if ((await Testimonial.countDocuments()) === 0) {
-    await Testimonial.insertMany([
+  if (await isEmpty(testimonials)) {
+    await db.insert(testimonials).values([
       { name: "Sara M.", role: "Marketing Manager", company: "Retail brand", quote: "The live price calculator made budgeting easy and the business cards came out perfect. Delivery was faster than promised.", rating: 5, order: 0 },
       { name: "Ahmed K.", role: "Founder", company: "Coffee shop", quote: "We ordered branded cups, menus and stickers in one go. Great quality and the design team was super helpful.", rating: 5, order: 1 },
       { name: "Priya R.", role: "HR Lead", company: "Tech company", quote: "Our team T-shirts and welcome kits looked premium. The bulk quote came back within the hour.", rating: 5, order: 2 },
@@ -512,8 +523,8 @@ async function main() {
     ]);
   }
 
-  if ((await Faq.countDocuments()) === 0) {
-    const faqs: [string, string, string][] = [
+  if (await isEmpty(faqs)) {
+    const faqRows: [string, string, string][] = [
       ["Ordering", "How do I place an order?", "Choose a product, select your options and quantity, upload your design (or request one), add to cart and check out."],
       ["Ordering", "Is there a minimum order quantity?", "Minimums vary by product and are shown on every product page. For very large or custom orders, use the Bulk Order form."],
       ["Ordering", "Can I get a custom quote?", "Yes — use the Bulk Order / Custom Quote page and we'll reply within 2 working hours."],
@@ -525,11 +536,11 @@ async function main() {
       ["Payment", "Which payment methods do you accept?", "Cash or card on delivery and bank transfer. Online card payments are coming soon."],
       ["Payment", "Do prices include VAT?", "Prices are shown excluding VAT; 5% VAT is added at checkout."],
     ];
-    await Faq.insertMany(faqs.map(([group, question, answer], order) => ({ group, question, answer, order })));
+    await db.insert(faqs).values(faqRows.map(([group, question, answer], order) => ({ group, question, answer, order })));
   }
 
-  if ((await Page.countDocuments()) === 0) {
-    await Page.insertMany([
+  if (await isEmpty(pages)) {
+    await db.insert(pages).values([
       {
         slug: "about",
         title: "About Us",
@@ -566,11 +577,11 @@ async function main() {
   await seedProductImages();
 
   console.log("Seed complete ✔");
-  await mongoose.disconnect();
 }
 
-main().catch(async (e) => {
-  console.error(e);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(closeDb);

@@ -1,17 +1,19 @@
 import "server-only";
 import crypto from "crypto";
-import mongoose from "mongoose";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { HttpError } from "@/lib/api";
+import { db } from "@/lib/db";
+import { customers, orders, products, uploadedFiles, type Address } from "@/db/schema";
 import { calculatePrice, calculateCartTotals, roundMoney } from "@/lib/pricing";
-import { Customer, Order, Product, UploadedFile } from "@/models";
-import { phoneKeyOf } from "@/models/Commerce";
 import { fileUrl } from "@/lib/uploads";
 import { getSettings, availablePaymentMethods } from "./settings";
 import { getPaymentProvider } from "./payments";
 import type { CheckoutInput } from "@/lib/validation";
-import type { OptionGroup, ProductPricing } from "@/types";
 
 type Line = CheckoutInput["items"][number];
+
+/** Digits only, so "+968 9000 0000" and "96890000000" are the same phone. */
+export const phoneKeyOf = (phone: string | undefined | null) => (phone ?? "").replace(/\D/g, "");
 
 export interface PricedLine {
   productId: string;
@@ -37,16 +39,33 @@ export interface PricedLine {
  */
 export async function priceLines(lines: Line[]): Promise<PricedLine[]> {
   const ids = [...new Set(lines.map((l) => l.productId))];
-  const products = await Product.find({ _id: { $in: ids } }).lean<
-    { _id: mongoose.Types.ObjectId; name: string; slug: string; images: string[]; isActive: boolean; inStock: boolean; allowUpload: boolean; allowDesignRequest: boolean; options: OptionGroup[]; pricing: ProductPricing }[]
-  >();
-  const byId = new Map(products.map((p) => [String(p._id), p]));
+  const rows = ids.length
+    ? await db
+        .select({
+          id: products.id,
+          name: products.name,
+          slug: products.slug,
+          images: products.images,
+          isActive: products.isActive,
+          inStock: products.inStock,
+          allowUpload: products.allowUpload,
+          allowDesignRequest: products.allowDesignRequest,
+          options: products.options,
+          pricing: products.pricing,
+        })
+        .from(products)
+        .where(inArray(products.id, ids))
+    : [];
+  const byId = new Map(rows.map((p) => [p.id, p]));
 
   const designIds = lines.map((l) => l.designFileId).filter(Boolean) as string[];
   const designs = designIds.length
-    ? await UploadedFile.find({ _id: { $in: designIds }, kind: "design" }).select("_id").lean()
+    ? await db
+        .select({ id: uploadedFiles.id })
+        .from(uploadedFiles)
+        .where(and(inArray(uploadedFiles.id, designIds), eq(uploadedFiles.kind, "design")))
     : [];
-  const validDesigns = new Set(designs.map((d) => String(d._id)));
+  const validDesigns = new Set(designs.map((d) => d.id));
 
   return lines.map((line) => {
     const p = byId.get(line.productId);
@@ -88,7 +107,7 @@ export async function priceLines(lines: Line[]): Promise<PricedLine[]> {
     });
 
     return {
-      productId: String(p._id),
+      productId: p.id,
       name: p.name,
       slug: p.slug,
       image: p.images[0] ?? "",
@@ -152,95 +171,124 @@ export async function placeOrder(input: CheckoutInput) {
 
   const email = input.contact.email.toLowerCase();
   const phoneKey = phoneKeyOf(input.contact.phone);
-  const customer = await Customer.findOneAndUpdate(
-    { email, phoneKey },
-    {
-      $set: { name: input.contact.name, phone: input.contact.phone, company: input.contact.company },
-      $setOnInsert: { email, phoneKey },
-      $inc: { orderCount: 1 },
-      $currentDate: { lastOrderAt: true },
-    },
-    { upsert: true, new: true }
-  );
-  // Remember the address (avoid duplicates)
-  const addrKey = `${input.address.line1}|${input.address.city}`.toLowerCase();
-  const hasAddr = (customer.addresses || []).some(
-    (a: { line1: string; city: string }) => `${a.line1}|${a.city}`.toLowerCase() === addrKey
-  );
-  if (!hasAddr) {
-    customer.addresses.push(input.address);
-    await customer.save();
-  }
+  const address: Address = input.address;
 
-  const order = await Order.create({
-    orderNumber: generateOrderNumber(),
-    customer: customer._id,
-    contact: { ...input.contact, email },
-    shippingAddress: input.address,
-    items: lines.map((l) => ({
-      product: l.productId,
-      name: l.name,
-      slug: l.slug,
-      image: l.image,
-      quantity: l.quantity,
-      selections: l.selections,
-      selectionLabels: l.selectionLabels,
-      design: l.designFileId,
-      designRequested: l.designRequested,
-      notes: l.notes,
-      unitPrice: l.unitPrice,
-      flatFees: l.flatFees,
-      total: l.total,
-    })),
-    shippingMethod: input.shippingMethod,
-    subtotal: totals.subtotal,
-    shipping: totals.shipping,
-    tax: totals.tax,
-    total: totals.total,
-    currency: settings.currency,
-    notes: input.notes,
-    payment: { method: input.paymentMethod, status: "pending" },
-    confirmationToken: crypto.randomBytes(16).toString("hex"),
-  });
-
-  // Link uploaded designs to the order and customer for the Design Management screen.
-  const designIds = lines.map((l) => l.designFileId).filter(Boolean);
-  if (designIds.length) {
-    await UploadedFile.updateMany(
-      { _id: { $in: designIds } },
-      {
-        $set: {
-          order: order._id,
-          orderNumber: order.orderNumber,
-          customerName: input.contact.name,
-          customerEmail: email,
+  const order = await db.transaction(async (tx) => {
+    const [customer] = await tx
+      .insert(customers)
+      .values({
+        name: input.contact.name,
+        email,
+        phone: input.contact.phone,
+        phoneKey,
+        company: input.contact.company ?? "",
+        orderCount: 1,
+        lastOrderAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [customers.email, customers.phoneKey],
+        set: {
+          name: input.contact.name,
+          phone: input.contact.phone,
+          company: input.contact.company ?? "",
+          orderCount: sql`${customers.orderCount} + 1`,
+          lastOrderAt: new Date(),
+          updatedAt: new Date(),
         },
-      }
-    );
-  }
+      })
+      .returning({ id: customers.id, addresses: customers.addresses });
+
+    // Remember the address (avoid duplicates)
+    const addrKey = `${address.line1}|${address.city}`.toLowerCase();
+    const hasAddr = customer.addresses.some((a) => `${a.line1}|${a.city}`.toLowerCase() === addrKey);
+    if (!hasAddr) {
+      await tx
+        .update(customers)
+        .set({ addresses: [...customer.addresses, address] })
+        .where(eq(customers.id, customer.id));
+    }
+
+    const [created] = await tx
+      .insert(orders)
+      .values({
+        orderNumber: generateOrderNumber(),
+        customer: customer.id,
+        contact: { ...input.contact, email },
+        shippingAddress: address,
+        items: lines.map((l) => ({
+          product: l.productId,
+          name: l.name,
+          slug: l.slug,
+          image: l.image,
+          quantity: l.quantity,
+          selections: l.selections,
+          selectionLabels: l.selectionLabels,
+          design: l.designFileId,
+          designRequested: l.designRequested,
+          notes: l.notes,
+          unitPrice: l.unitPrice,
+          flatFees: l.flatFees,
+          total: l.total,
+        })),
+        shippingMethod: input.shippingMethod,
+        subtotal: totals.subtotal,
+        shipping: totals.shipping,
+        tax: totals.tax,
+        total: totals.total,
+        currency: settings.currency,
+        notes: input.notes ?? "",
+        payment: { method: input.paymentMethod, status: "pending" },
+        confirmationToken: crypto.randomBytes(16).toString("hex"),
+      })
+      .returning();
+
+    // Link uploaded designs to the order and customer for the Design Management screen.
+    const designIds = lines.map((l) => l.designFileId).filter((x): x is string => !!x);
+    if (designIds.length) {
+      await tx
+        .update(uploadedFiles)
+        .set({ order: created.id, orderNumber: created.orderNumber, customerName: input.contact.name, customerEmail: email })
+        .where(inArray(uploadedFiles.id, designIds));
+    }
+    return created;
+  });
 
   const payment = await getPaymentProvider(input.paymentMethod).initiate(order);
   if (payment.reference) {
-    order.payment.reference = payment.reference;
-    await order.save();
+    await db
+      .update(orders)
+      .set({ payment: { ...order.payment, reference: payment.reference } })
+      .where(eq(orders.id, order.id));
   }
 
   return {
-    orderNumber: order.orderNumber as string,
-    token: order.confirmationToken as string,
+    orderNumber: order.orderNumber,
+    token: order.confirmationToken,
     redirectUrl: payment.redirectUrl ?? null,
   };
 }
 
 export async function getOrderForConfirmation(orderNumber: string, token: string) {
   if (!/^[a-f0-9]{32}$/.test(token)) return null;
-  const order = await Order.findOne({ orderNumber, confirmationToken: token })
-    .populate("items.design", "originalName storedName")
-    .lean<Record<string, unknown>>();
+  const [order] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.orderNumber, orderNumber), eq(orders.confirmationToken, token)))
+    .limit(1);
   if (!order) return null;
-  const json = JSON.parse(JSON.stringify(order));
+  const designIds = order.items.map((i) => i.design).filter((x): x is string => !!x);
+  const files = designIds.length
+    ? await db
+        .select({ id: uploadedFiles.id, originalName: uploadedFiles.originalName, storedName: uploadedFiles.storedName })
+        .from(uploadedFiles)
+        .where(inArray(uploadedFiles.id, designIds))
+    : [];
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const { id, ...rest } = order;
+  const json = JSON.parse(JSON.stringify({ _id: id, ...rest }));
   for (const item of json.items) {
-    if (item.design) item.design = { name: item.design.originalName, url: fileUrl(item.design.storedName) };
+    const f = item.design ? byId.get(item.design) : undefined;
+    item.design = f ? { name: f.originalName, url: fileUrl(f.storedName) } : null;
   }
   return json;
 }

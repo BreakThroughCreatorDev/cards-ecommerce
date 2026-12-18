@@ -10,9 +10,9 @@ import {
   Logger,
 } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
-import mongoose from "mongoose";
 import { ZodError, type ZodTypeAny, type z } from "zod";
-import { HttpError } from "@/lib/errors";
+import { databaseErrorResponse, HttpError } from "@/lib/errors";
+import { isId } from "@/lib/db";
 import { ADMIN_COOKIE, verifySession, type AdminSession } from "@/lib/auth";
 import { rateLimit as sharedRateLimit } from "@/lib/rateLimit";
 import { ALLOWED_ORIGINS } from "../config";
@@ -24,11 +24,11 @@ export function parse<S extends ZodTypeAny>(schema: S, data: unknown): z.output<
   return schema.parse(data);
 }
 
-export function assertObjectId(id: string) {
-  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, "Invalid id");
+export function assertId(id: string) {
+  if (!isId(id)) throw new HttpError(400, "Invalid id");
 }
 
-/** Plain JSON copy of lean Mongoose documents (ObjectIds and Dates become strings). */
+/** Plain JSON copy (Dates become strings). */
 export function plain<T>(doc: unknown): T {
   return JSON.parse(JSON.stringify(doc)) as T;
 }
@@ -47,10 +47,8 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
     if (err instanceof HttpError) return send(err.status, { error: err.message, details: err.details });
     if (err instanceof ZodError) return send(422, { error: "Validation failed", details: err.flatten() });
-    if (err instanceof mongoose.Error.ValidationError) return send(422, { error: err.message });
-    if (typeof err === "object" && err && "code" in err && (err as { code: number }).code === 11000) {
-      return send(409, { error: "A record with this slug/email already exists." });
-    }
+    const dbError = databaseErrorResponse(err);
+    if (dbError) return send(dbError.status, { error: dbError.error });
     if (err instanceof HttpException) {
       const r = err.getResponse();
       const message = typeof r === "string" ? r : ((r as { message?: string | string[] }).message ?? err.message);

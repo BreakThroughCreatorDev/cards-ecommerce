@@ -10,8 +10,9 @@ config();
 
 import fs from "fs";
 import path from "path";
-import mongoose from "mongoose";
-import { Category, Product } from "../src/models";
+import { and, eq, isNull } from "drizzle-orm";
+import { closeDb, db } from "../src/lib/db";
+import { categories, products } from "../src/db/schema";
 
 const PUBLIC = path.resolve(process.cwd(), "public");
 
@@ -47,14 +48,14 @@ function imagesFor(slug: string): string[] {
 }
 
 export async function seedProductImages() {
-  const products = await Product.find().select("slug images").lean<{ _id: mongoose.Types.ObjectId; slug: string; images?: string[] }[]>();
+  const rows = await db.select({ id: products.id, slug: products.slug, images: products.images }).from(products);
   let filled = 0;
   const missing: string[] = [];
-  for (const p of products) {
+  for (const p of rows) {
     if (p.images?.length) continue;
     const imgs = imagesFor(p.slug);
     if (!imgs.length) { missing.push(p.slug); continue; }
-    await Product.updateOne({ _id: p._id }, { $set: { images: imgs } });
+    await db.update(products).set({ images: imgs }).where(eq(products.id, p.id));
     filled++;
   }
   console.log(`Product photos: filled ${filled} product(s).${missing.length ? ` No photo yet: ${missing.join(", ")}` : ""}`);
@@ -63,20 +64,21 @@ export async function seedProductImages() {
   for (const [slug, candidates] of Object.entries(CATEGORY_COVER)) {
     const cover = candidates.map((s) => imagesFor(s)[0]).find(Boolean);
     if (!cover) continue;
-    const r = await Category.updateOne({ slug, parent: null, $or: [{ image: "" }, { image: null }, { image: { $exists: false } }] }, { $set: { image: cover } });
-    cats += r.modifiedCount;
+    const r = await db
+      .update(categories)
+      .set({ image: cover })
+      .where(and(eq(categories.slug, slug), isNull(categories.parent), eq(categories.image, "")))
+      .returning({ id: categories.id });
+    cats += r.length;
   }
   console.log(`Category covers: filled ${cats} categor${cats === 1 ? "y" : "ies"}.`);
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-product-images.ts")) {
-  (async () => {
-    await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/cards-ecommerce");
-    await seedProductImages();
-    await mongoose.disconnect();
-  })().catch(async (e) => {
-    console.error(e);
-    await mongoose.disconnect();
-    process.exit(1);
-  });
+  seedProductImages()
+    .catch((e) => {
+      console.error(e);
+      process.exitCode = 1;
+    })
+    .finally(closeDb);
 }

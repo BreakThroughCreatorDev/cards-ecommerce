@@ -7,8 +7,10 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
-import mongoose from "mongoose";
-import { FeaturedItem, Product, SiteSettings } from "../src/models";
+import { count, eq, inArray } from "drizzle-orm";
+import { closeDb, db } from "../src/lib/db";
+import { featuredItems, products, siteSettings } from "../src/db/schema";
+import { saveSettings } from "../src/core/settings";
 
 const TILES = [
   { slug: "business-cards", image: "/images/featured/business-cards.jpg", subtitle: "Matte · Gloss · UV", badge: "Bestseller" },
@@ -19,12 +21,15 @@ const TILES = [
 ];
 
 export async function seedFeatured() {
-  if ((await FeaturedItem.countDocuments()) > 0) {
+  if ((await db.select({ n: count() }).from(featuredItems))[0].n > 0) {
     console.log("Featured strip already has tiles — skipped.");
     return;
   }
-  const products = await Product.find({ slug: { $in: TILES.map((t) => t.slug) } }).select("slug").lean<{ _id: mongoose.Types.ObjectId; slug: string }[]>();
-  const bySlug = new Map(products.map((p) => [p.slug, p._id]));
+  const rows = await db
+    .select({ id: products.id, slug: products.slug })
+    .from(products)
+    .where(inArray(products.slug, TILES.map((t) => t.slug)));
+  const bySlug = new Map(rows.map((p) => [p.slug, p.id]));
   const docs = TILES.flatMap((t, order) => {
     const product = bySlug.get(t.slug);
     if (!product) {
@@ -33,35 +38,30 @@ export async function seedFeatured() {
     }
     return [{ product, image: t.image, subtitle: t.subtitle, badge: t.badge, order, isActive: true }];
   });
-  if (docs.length) await FeaturedItem.insertMany(docs);
+  if (docs.length) await db.insert(featuredItems).values(docs);
   console.log(`Featured strip: created ${docs.length} tiles.`);
 
-  await SiteSettings.updateOne(
-    { key: "main", "featuredStrip.title": { $exists: false } },
-    {
-      $set: {
-        featuredStrip: {
-          enabled: true,
-          title: "Featured Products",
-          subtitle: "Our most-ordered items this month, ready for your design.",
-          ctaLabel: "View all",
-          ctaLink: "/products?featured=1",
-        },
+  // Give the strip its intro card, unless one was already saved.
+  const [settings] = await db.select({ data: siteSettings.data }).from(siteSettings).where(eq(siteSettings.key, "main")).limit(1);
+  if (settings && settings.data.featuredStrip?.title === undefined) {
+    await saveSettings({
+      featuredStrip: {
+        enabled: true,
+        title: "Featured Products",
+        subtitle: "Our most-ordered items this month, ready for your design.",
+        ctaLabel: "View all",
+        ctaLink: "/products?featured=1",
       },
-    }
-  );
+    });
+  }
 }
 
 // Run directly (npm run seed:featured); also imported by seed.ts.
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-featured.ts")) {
-  (async () => {
-    const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/cards-ecommerce";
-    await mongoose.connect(uri);
-    await seedFeatured();
-    await mongoose.disconnect();
-  })().catch(async (e) => {
-    console.error(e);
-    await mongoose.disconnect();
-    process.exit(1);
-  });
+  seedFeatured()
+    .catch((e) => {
+      console.error(e);
+      process.exitCode = 1;
+    })
+    .finally(closeDb);
 }

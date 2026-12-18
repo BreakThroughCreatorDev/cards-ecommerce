@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Module, Param, Post, Put, UseGuards } from "@nestjs/common";
-import type { Model } from "mongoose";
+import { asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { ZodTypeAny } from "zod";
 import {
   bannerSchema,
@@ -11,20 +11,44 @@ import {
   settingsSchema,
   testimonialSchema,
 } from "@/lib/validation";
-import { Banner, Faq, FeaturedItem, Page, Promotion, SiteSettings, Testimonial } from "@/models";
-import { loadSettings } from "@/core/settings";
+import { db, toDTO, toDTOs } from "@/lib/db";
+import { banners, faqs, featuredItems, pages, promotions, testimonials } from "@/db/schema";
+import { loadSettings, saveSettings } from "@/core/settings";
 import { getAllFeaturedItems, getFeaturedProductRefs } from "@/core/featured";
-import { AdminGuard, assertObjectId, HttpError, parse, plain } from "../common/http";
+import { AdminGuard, assertId, HttpError, parse } from "../common/http";
 
 // Homepage content collections editable through one generic CRUD API.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const CONTENT: Record<string, { model: Model<any>; schema: ZodTypeAny; sort: Record<string, 1 | -1> }> = {
-  banners: { model: Banner, schema: bannerSchema, sort: { order: 1 } },
-  testimonials: { model: Testimonial, schema: testimonialSchema, sort: { order: 1 } },
-  promotions: { model: Promotion, schema: promotionSchema, sort: { order: 1 } },
-  faqs: { model: Faq, schema: faqSchema, sort: { group: 1, order: 1 } },
-  "featured-items": { model: FeaturedItem, schema: featuredItemSchema, sort: { order: 1 } },
+type ContentTable = typeof banners | typeof testimonials | typeof promotions | typeof faqs | typeof featuredItems;
+/** "2026-12-31" (from the admin's date inputs) → Date; empty → null. */
+function toDate(v: unknown): Date | null {
+  if (v === null || v === undefined || v === "") return null;
+  const d = new Date(String(v));
+  if (Number.isNaN(d.getTime())) throw new HttpError(422, "Invalid date");
+  return d;
+}
+
+type Prepare = (v: Record<string, unknown>) => Record<string, unknown>;
+const CONTENT: Record<string, { table: ContentTable; schema: ZodTypeAny; sort: SQL[]; prepare?: Prepare }> = {
+  banners: { table: banners, schema: bannerSchema, sort: [asc(banners.order), asc(banners.createdAt)] },
+  testimonials: { table: testimonials, schema: testimonialSchema, sort: [asc(testimonials.order), asc(testimonials.createdAt)] },
+  promotions: {
+    table: promotions,
+    schema: promotionSchema,
+    sort: [asc(promotions.order), asc(promotions.createdAt)],
+    prepare: (v) => ({ ...v, startsAt: toDate(v.startsAt), endsAt: toDate(v.endsAt) }),
+  },
+  faqs: { table: faqs, schema: faqSchema, sort: [asc(faqs.group), asc(faqs.order), asc(faqs.createdAt)] },
+  "featured-items": { table: featuredItems, schema: featuredItemSchema, sort: [asc(featuredItems.order), asc(featuredItems.createdAt)] },
 };
+// The tables differ in columns; each request's body is validated by that table's Zod schema.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyValues = any;
+
+/** The request body, validated and converted to column values. */
+function values(r: (typeof CONTENT)[string], body: unknown): AnyValues {
+  const data = parse(r.schema, body);
+  return r.prepare ? r.prepare(data) : data;
+}
 
 function resource(name: string) {
   const r = CONTENT[name];
@@ -38,29 +62,32 @@ export class ContentController {
   @Get(":resource")
   async list(@Param("resource") name: string) {
     const r = resource(name);
-    return r.model.find().sort(r.sort).lean();
+    return toDTOs(await db.select().from(r.table as typeof banners).orderBy(...r.sort));
   }
 
   @Post(":resource")
   async create(@Param("resource") name: string, @Body() body: unknown) {
     const r = resource(name);
-    return r.model.create(parse(r.schema, body));
+    const [row] = await db.insert(r.table as typeof banners).values(values(r, body)).returning();
+    return toDTO(row);
   }
 
   @Put(":resource/:id")
   async update(@Param("resource") name: string, @Param("id") id: string, @Body() body: unknown) {
     const r = resource(name);
-    assertObjectId(id);
-    const doc = await r.model.findByIdAndUpdate(id, parse(r.schema, body), { new: true, runValidators: true });
-    if (!doc) throw new HttpError(404, "Not found");
-    return doc;
+    assertId(id);
+    const table = r.table as typeof banners;
+    const [row] = await db.update(table).set(values(r, body)).where(eq(table.id, id)).returning();
+    if (!row) throw new HttpError(404, "Not found");
+    return toDTO(row);
   }
 
   @Delete(":resource/:id")
   async remove(@Param("resource") name: string, @Param("id") id: string) {
     const r = resource(name);
-    assertObjectId(id);
-    await r.model.deleteOne({ _id: id });
+    assertId(id);
+    const table = r.table as typeof banners;
+    await db.delete(table).where(eq(table.id, id));
     return { ok: true };
   }
 }
@@ -79,7 +106,7 @@ export class FeaturedStripController {
   @Put()
   async update(@Body() body: unknown) {
     const data = parse(featuredStripSchema, body);
-    await SiteSettings.findOneAndUpdate({ key: "main" }, { $set: { featuredStrip: data } }, { upsert: true, runValidators: true });
+    await saveSettings({ featuredStrip: data });
     return { ok: true };
   }
 }
@@ -92,11 +119,11 @@ export class PagesController {
   /** The editable information pages, in a fixed order (missing ones come back empty). */
   @Get()
   async list() {
-    const pages = plain<{ slug: string; title: string; intro: string; body: string; seoDescription: string }[]>(
-      await Page.find({ slug: { $in: PAGE_SLUGS } }).lean(),
+    const rows = toDTOs<{ slug: string; title: string; intro: string; body: string; seoDescription: string }[]>(
+      await db.select().from(pages).where(inArray(pages.slug, PAGE_SLUGS)),
     );
     return PAGE_SLUGS.map(
-      (slug) => pages.find((p) => p.slug === slug) ?? { slug, title: slug.replace(/-/g, " "), intro: "", body: "", seoDescription: "" },
+      (slug) => rows.find((p) => p.slug === slug) ?? { slug, title: slug.replace(/-/g, " "), intro: "", body: "", seoDescription: "" },
     );
   }
 
@@ -104,7 +131,12 @@ export class PagesController {
   async update(@Param("slug") slug: string, @Body() body: unknown) {
     if (!PAGE_SLUGS.includes(slug)) throw new HttpError(404, "Unknown page");
     const data = parse(pageSchema, body);
-    return Page.findOneAndUpdate({ slug }, { ...data, slug }, { new: true, upsert: true });
+    const [row] = await db
+      .insert(pages)
+      .values({ ...data, slug })
+      .onConflictDoUpdate({ target: pages.slug, set: { ...data, updatedAt: new Date() } })
+      .returning();
+    return toDTO(row);
   }
 }
 
@@ -120,7 +152,7 @@ export class SettingsController {
   @Put()
   async update(@Body() body: unknown) {
     const data = parse(settingsSchema, body);
-    await SiteSettings.findOneAndUpdate({ key: "main" }, { ...data, key: "main" }, { upsert: true, runValidators: true });
+    await saveSettings(data);
     return { ok: true };
   }
 }

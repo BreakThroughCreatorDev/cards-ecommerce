@@ -8,8 +8,9 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
-import mongoose from "mongoose";
-import { Banner } from "../src/models";
+import { and, eq } from "drizzle-orm";
+import { closeDb, db } from "../src/lib/db";
+import { banners } from "../src/db/schema";
 
 const IMAGES: Record<string, string> = {
   cards: "/images/banners/cards.jpg",
@@ -21,20 +22,21 @@ const IMAGES: Record<string, string> = {
 export async function seedBannerImages() {
   let n = 0;
   for (const [illustration, image] of Object.entries(IMAGES)) {
-    const r = await Banner.updateMany({ illustration, $or: [{ image: "" }, { image: null }, { image: { $exists: false } }] }, { $set: { image } });
-    n += r.modifiedCount;
+    const rows = await db
+      .update(banners)
+      .set({ image })
+      .where(and(eq(banners.illustration, illustration as "cards"), eq(banners.image, "")))
+      .returning({ id: banners.id });
+    n += rows.length;
   }
   console.log(`Banner photos: updated ${n} banner(s).`);
 }
 
 if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-banner-images.ts")) {
-  (async () => {
-    await mongoose.connect(process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/cards-ecommerce");
-    await seedBannerImages();
-    await mongoose.disconnect();
-  })().catch(async (e) => {
-    console.error(e);
-    await mongoose.disconnect();
-    process.exit(1);
-  });
+  seedBannerImages()
+    .catch((e) => {
+      console.error(e);
+      process.exitCode = 1;
+    })
+    .finally(closeDb);
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import mongoose from "mongoose";
+import { Client } from "pg";
 
 export const dynamic = "force-dynamic";
 
@@ -8,44 +8,55 @@ export const dynamic = "force-dynamic";
  * string or credentials, only whether it is set and the kind of error, so it's safe to leave public.
  */
 export async function GET() {
-  const uri = process.env.MONGODB_URI;
+  const url = process.env.DATABASE_URL;
+  let host = "";
+  try {
+    host = url ? new URL(url).hostname : "";
+  } catch {
+    /* reported below as an invalid URL */
+  }
   const config = {
-    mongodbUriSet: Boolean(uri),
-    pointsToThisComputer: !uri || /127\.0\.0\.1|localhost/.test(uri),
-    usesAtlas: Boolean(uri && uri.startsWith("mongodb+srv://")),
-    includesDatabaseName: Boolean(uri && /\.net\/[^/?]+/.test(uri)),
+    databaseUrlSet: Boolean(url),
+    pointsToThisComputer: !url || /^(127\.0\.0\.1|localhost)$/.test(host),
+    requiresSsl: Boolean(url && /sslmode=(require|verify-ca|verify-full)/.test(url)),
   };
 
   let database: Record<string, unknown>;
-  const conn = mongoose.createConnection(uri || "mongodb://127.0.0.1:27017/cards-ecommerce", {
-    serverSelectionTimeoutMS: 8000,
+  const client = new Client({
+    connectionString: url || "postgres://postgres:postgres@127.0.0.1:5432/cards_ecommerce",
+    connectionTimeoutMillis: 8000,
   });
   try {
-    await conn.asPromise();
-    const db = conn.db!;
-    const [products, settings] = await Promise.all([
-      db.collection("products").estimatedDocumentCount(),
-      db.collection("sitesettings").estimatedDocumentCount(),
-    ]);
-    database = { status: "connected", name: db.databaseName, products, settings };
+    await client.connect();
+    const tables = await client.query<{ ok: boolean }>("select to_regclass('public.products') is not null as ok");
+    if (!tables.rows[0].ok) {
+      database = { status: "error", error: "NoTables", hint: "The database is empty: run `npm run db:migrate` with DATABASE_URL pointing to it." };
+    } else {
+      const { rows } = await client.query<{ name: string; products: number; settings: number }>(
+        "select current_database() as name, (select count(*)::int from products) as products, (select count(*)::int from site_settings) as settings"
+      );
+      database = { status: "connected", ...rows[0] };
+    }
   } catch (e) {
-    const err = e as { name?: string; code?: unknown; codeName?: string; message?: string };
+    const err = e as { name?: string; code?: unknown; message?: string };
     const msg = String(err.message ?? "");
     let hint = "See the message above.";
-    if (/bad auth|authentication failed/i.test(msg)) hint = "Wrong database username or password in MONGODB_URI.";
-    else if (/ECONNREFUSED|127\.0\.0\.1|localhost/i.test(msg)) hint = "MONGODB_URI is missing: add it in Vercel → Settings → Environment Variables, then redeploy.";
-    else if (/ENOTFOUND|querySrv/i.test(msg)) hint = "The cluster address in MONGODB_URI is wrong (check it was copied completely).";
-    else if (/timed out|Server selection|whitelist|IP/i.test(msg)) hint = "Atlas is blocking the connection: Network Access must allow 0.0.0.0/0.";
+    if (err.code === "28P01" || /password authentication failed/i.test(msg)) hint = "Wrong database username or password in DATABASE_URL.";
+    else if (err.code === "3D000") hint = "The database named in DATABASE_URL doesn't exist.";
+    else if (/ECONNREFUSED|127\.0\.0\.1|localhost/i.test(msg)) hint = "DATABASE_URL is missing: add it in Vercel → Settings → Environment Variables, then redeploy.";
+    else if (/ENOTFOUND|EAI_AGAIN/i.test(msg)) hint = "The host in DATABASE_URL is wrong (check it was copied completely).";
+    else if (/SSL|TLS|no encryption|pg_hba/i.test(msg)) hint = "The server requires SSL: add ?sslmode=require to DATABASE_URL.";
+    else if (/timeout/i.test(msg)) hint = "The database didn't answer in time: check the host, and that it accepts outside connections.";
     database = {
       status: "error",
       error: err.name,
-      code: err.codeName ?? err.code,
+      code: err.code,
       // Strip anything that looks like credentials from the message.
       message: msg.replace(/\/\/[^@\s]*@/g, "//***@").slice(0, 300),
       hint,
     };
   } finally {
-    await conn.close().catch(() => undefined);
+    await client.end().catch(() => undefined);
   }
 
   const ok = database.status === "connected";

@@ -13,7 +13,7 @@ interface Attachment { _id: string; originalName: string; storedName: string; mi
 
 export default async function EnquiryDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[a-f\d]{24}$/i.test(id)) notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const e = await backend<Record<string, string> & { attachments: Attachment[]; quotedAmount: number | null; status: "new" | "in_progress" | "quoted" | "closed" }>(`/enquiries/${id}`);
   const fields: [string, string][] = [
     ["Company", e.company], ["Product / service", e.productInterest], ["Quantity", e.quantity], ["Budget", e.budget], ["Needed by", e.deadline], ["Subject", e.subject],

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { connectDB } from "@/lib/db";
-import { PageView } from "@/models";
+import { sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { pageViews } from "@/db/schema";
 import { dayKey } from "@/services/stats";
 
 // Anonymous page-view counter (no cookies, no IPs stored).
@@ -11,8 +12,10 @@ export async function POST(req: Request) {
       return new NextResponse(null, { status: 204 });
     }
     const clean = path.startsWith("/order-confirmation") ? "/order-confirmation" : path.split("?")[0];
-    await connectDB();
-    await PageView.updateOne({ day: dayKey(), path: clean }, { $inc: { views: 1 } }, { upsert: true });
+    await db
+      .insert(pageViews)
+      .values({ day: dayKey(), path: clean, views: 1 })
+      .onConflictDoUpdate({ target: [pageViews.day, pageViews.path], set: { views: sql`${pageViews.views} + 1` } });
   } catch {
     /* tracking must never break the site */
   }

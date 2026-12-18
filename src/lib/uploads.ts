@@ -1,23 +1,22 @@
 // Uploaded file storage. Files get random names and are served through /api/files/[name].
 //
-// By default the bytes are stored in MongoDB (GridFS bucket "uploads"), so every app that shares
+// By default the bytes are stored in PostgreSQL (table file_blobs), so every app that shares
 // the database (storefront, admin backend) sees the same files, and nothing is lost on hosts with
 // a temporary filesystem (Render's free tier, containers). Set FILE_STORAGE=disk to keep files in
 // the uploads/ folder instead. Reads always fall back to the folder, so older files keep working.
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
-import mongoose from "mongoose";
+import { eq } from "drizzle-orm";
 import { HttpError } from "./errors";
-import { connectDB } from "./db";
-import { UploadedFile } from "@/models";
+import { db } from "./db";
+import { fileBlobs, uploadedFiles } from "@/db/schema";
 
 // Resolved from the project root so every app reads and writes the same folder (the admin apps set
 // STORE_ROOT to the project root).
 export const UPLOAD_DIR = path.resolve(process.env.STORE_ROOT || process.cwd(), process.env.UPLOAD_DIR || "./uploads");
 export const MAX_UPLOAD_BYTES = (Number(process.env.MAX_UPLOAD_MB) || 20) * 1024 * 1024;
 const USE_DISK = process.env.FILE_STORAGE === "disk";
-export const GRIDFS_BUCKET = "uploads";
 
 const TYPES = {
   "application/pdf": { ext: "pdf", magic: [[0x25, 0x50, 0x44, 0x46]] },
@@ -41,42 +40,29 @@ function sniff(buf: Buffer): Mime | null {
   return null;
 }
 
-// ---------------------------------------------------------------- GridFS helpers
-async function bucket() {
-  const conn = await connectDB();
-  return new mongoose.mongo.GridFSBucket(conn.connection.db!, { bucketName: GRIDFS_BUCKET });
-}
-
+// ---------------------------------------------------------------- database storage
 /** Store bytes in the database under the given name (used by saveFile and the migration script). */
 export async function putInDatabase(storedName: string, buf: Buffer, contentType: string) {
-  const b = await bucket();
-  await new Promise<void>((resolve, reject) => {
-    const stream = b.openUploadStream(storedName, { metadata: { contentType } });
-    stream.on("finish", () => resolve());
-    stream.on("error", reject);
-    stream.end(buf);
-  });
+  await db
+    .insert(fileBlobs)
+    .values({ storedName, contentType, data: buf })
+    .onConflictDoUpdate({ target: fileBlobs.storedName, set: { contentType, data: buf } });
 }
 
 async function readFromDatabase(storedName: string): Promise<Buffer | null> {
-  const b = await bucket();
-  const [file] = await b.find({ filename: storedName }).limit(1).toArray();
-  if (!file) return null;
-  const chunks: Buffer[] = [];
-  for await (const chunk of b.openDownloadStream(file._id)) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks);
+  const [row] = await db.select({ data: fileBlobs.data }).from(fileBlobs).where(eq(fileBlobs.storedName, storedName)).limit(1);
+  return row?.data ?? null;
 }
 
 async function deleteFromDatabase(storedName: string) {
-  const b = await bucket();
-  for (const f of await b.find({ filename: storedName }).toArray()) await b.delete(f._id);
+  await db.delete(fileBlobs).where(eq(fileBlobs.storedName, storedName));
 }
 
 // ---------------------------------------------------------------- public API
 export interface SaveOptions {
   kind: "design" | "attachment" | "product_image" | "content";
   allowed: Mime[];
-  meta?: Record<string, unknown>;
+  meta?: Partial<Pick<typeof uploadedFiles.$inferInsert, "product" | "productName" | "customerName" | "customerEmail">>;
 }
 
 export async function saveFile(file: File, opts: SaveOptions) {
@@ -100,16 +86,12 @@ export async function saveFile(file: File, opts: SaveOptions) {
   }
 
   const originalName = (file.name || `upload.${TYPES[mime].ext}`).replace(/[^\w.\- ()]/g, "_").slice(0, 150);
-  const doc = await UploadedFile.create({
-    kind: opts.kind,
-    originalName,
-    storedName,
-    mimeType: mime,
-    size: buf.length,
-    ...opts.meta,
-  });
+  const [doc] = await db
+    .insert(uploadedFiles)
+    .values({ kind: opts.kind, originalName, storedName, mimeType: mime, size: buf.length, ...opts.meta })
+    .returning({ id: uploadedFiles.id });
   return {
-    fileId: String(doc._id),
+    fileId: doc.id,
     name: originalName,
     url: fileUrl(storedName),
     mimeType: mime,

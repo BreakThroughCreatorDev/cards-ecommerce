@@ -1,6 +1,6 @@
 # cards-ecommerce
 
-A custom-printing e-commerce site with an admin portal, built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS v4**, **MongoDB/Mongoose**, **Zustand**, **React Hook Form** and **Zod**.
+A custom-printing e-commerce site with an admin portal, built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS v4**, **PostgreSQL** (Drizzle ORM), **Zustand**, **React Hook Form** and **Zod**.
 
 The catalog structure (8 categories, all subcategories, product page requirements, order flow and info pages) follows `Page structure.pdf`. The UI follows the "Template 1 — Classic Marketplace" design.
 
@@ -8,15 +8,16 @@ The catalog structure (8 categories, all subcategories, product page requirement
 
 ---
 
-> **Hosting:** see [DEPLOY.md](DEPLOY.md) to put the shop, admin portal and admin backend online on Vercel with a free MongoDB Atlas database.
+> **Hosting:** see [DEPLOY.md](DEPLOY.md) to put the shop, admin portal and admin backend online on Vercel with a free PostgreSQL database (Neon).
 
 ## Quick start
 
-Requirements: Node.js 20+ and MongoDB 5+ (local or Atlas).
+Requirements: Node.js 20+ and PostgreSQL 15+ (local, or hosted such as Neon or Supabase).
 
 ```bash
 npm install
 cp .env.example .env.local     # then edit the values
+npm run db:migrate             # creates the database tables
 npm run seed                   # catalog, pricing, content pages, first admin user
 npm run dev                    # storefront    → http://localhost:3000
 npm run dev:api                # admin backend → http://localhost:4000/api   (second terminal)
@@ -34,12 +35,14 @@ npm run dev:admin              # admin portal  → http://localhost:5173/admin (
 | `npm run dev:admin` | Admin portal UI development server (port 5173) |
 | `npm run build` / `npm start` | Storefront production build / server |
 | `npm run build:admin` / `npm run start:admin` | Admin portal production build / server |
-| `npm run seed` | Seeds empty collections only, so it's safe to re-run |
+| `npm run seed` | Seeds empty tables only, so it's safe to re-run |
 | `npm run seed -- --reset` | Wipes and re-seeds catalog and content. Keeps customers, orders, enquiries and uploads |
 | `npm test` | Pricing-engine tests |
 | `npm run typecheck` | TypeScript check (storefront, admin UI and backend) |
 | `npm run build:api` | Compile the NestJS backend to `admin/backend/dist` (used by Vercel) |
-| `npm run db:copy` | Copy this database (and uploaded files) to another MongoDB, e.g. Atlas. See DEPLOY.md |
+| `npm run db:migrate` | Create or update the database tables (applies the SQL migrations in `drizzle/`) |
+| `npm run db:generate` | After editing `src/db/schema.ts`: write a new migration to `drizzle/` |
+| `npm run db:from-mongo` | One-time copy of the old MongoDB data (`MONGODB_URI`) into PostgreSQL. See DEPLOY.md |
 | `npm run seed:images` / `seed:banners` / `seed:featured` | Attach the bundled photos to products, categories, banners and the Featured strip (only fills empty ones) |
 
 > Don't run `npm run build` while `npm run dev` is running: both use `.next/` and the dev server will break ("Cannot find module"). Stop the dev server first. The admin UI builds into `admin/frontend/.next/`, separately.
@@ -48,10 +51,10 @@ npm run dev:admin              # admin portal  → http://localhost:5173/admin (
 
 | Variable | Description |
 | --- | --- |
-| `MONGODB_URI` | MongoDB connection string |
+| `DATABASE_URL` | PostgreSQL connection string (add `?sslmode=require` for most hosted databases) |
 | `AUTH_SECRET` | 32+ random characters used to sign admin sessions |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin account, created by `npm run seed` |
-| `UPLOAD_DIR` | Where uploaded files are stored (default `./uploads`) |
+| `UPLOAD_DIR` | Folder for uploads when `FILE_STORAGE=disk` (by default files are stored in the database) |
 | `MAX_UPLOAD_MB` | Upload size limit (default 20) |
 | `NEXT_PUBLIC_SITE_URL` | Public URL, used for payment redirects |
 | `STRIPE_SECRET_KEY` | Optional. Card payments appear at checkout only when this is set **and** enabled in admin |
@@ -98,8 +101,8 @@ The project holds three apps that share one set of dependencies, one `.env.local
 
 | Folder | App | Port | Talks to |
 | --- | --- | --- | --- |
-| `src/` | Storefront (Next.js) | 3000 | MongoDB directly |
-| `admin/backend/` | Admin backend (NestJS) | 4000 | MongoDB |
+| `src/` | Storefront (Next.js) | 3000 | PostgreSQL directly |
+| `admin/backend/` | Admin backend (NestJS) | 4000 | PostgreSQL |
 | `admin/frontend/` | Admin portal UI (Next.js) | 5173 | the NestJS backend only |
 
 ```
@@ -107,7 +110,7 @@ admin/                        EVERYTHING FOR THE ADMIN PORTAL
 ├── backend/                  NestJS API (port 4000, npm run dev:api)
 │   ├── run.cjs               starts Nest from TypeScript (ts-node + "@/…" paths into ../../src)
 │   └── src/
-│       ├── main.ts           bootstrap: /api prefix, cookies, CSRF check, error filter, MongoDB
+│       ├── main.ts           bootstrap: /api prefix, cookies, CSRF check, error filter
 │       ├── config.ts         loads the root .env.local, port, allowed origins
 │       ├── common/http.ts    AdminGuard (session cookie), error filter, Zod parsing, rate limit
 │       └── modules/          auth (login/logout/me/profile), dashboard + customers,
@@ -127,7 +130,7 @@ src/                      STOREFRONT APP (port 3000) + code shared with the admi
 │   ├── api/              public REST route handlers
 │   ├── theme.css         brand theme, also used by the admin app
 ├── components/           home, catalog, product, cart, forms, layout, ui
-├── models/               Mongoose schemas
+├── db/schema.ts          PostgreSQL tables (Drizzle ORM); migrations are in drizzle/
 ├── core/                 business logic shared by the storefront and the NestJS backend (catalogue,
 │                         settings, stats, featured strip): no Next.js imports
 ├── services/             storefront wrappers around core/ (adds per-request caching), plus checkout, payments, content
@@ -136,16 +139,16 @@ src/                      STOREFRONT APP (port 3000) + code shared with the admi
 ├── lib/                  db, auth, validation (Zod), pricing engine, uploads, rate limit, API helpers
 ├── types/                shared TypeScript types
 └── utils/                formatting helpers
-scripts/                  seed + pricing tests
+scripts/                  seed, migrations, MongoDB import + pricing tests
 public/                   bundled photos and logo (the admin app serves them too)
 uploads/                  files uploaded in either app
 ```
 
-Shared code lives once in `src/`: the NestJS backend imports the Mongoose models, Zod validation, pricing engine and `src/core/` logic from there (via the `@/…` path), so the storefront and the admin backend always agree. The admin UI only imports shared UI pieces and types; in the admin UI, `@/…` resolves to `admin/frontend/src` first, then `src/`. Set `ADMIN_API_URL` if the backend runs elsewhere. Set `NEXT_PUBLIC_SITE_URL` (the shop) and `NEXT_PUBLIC_ADMIN_URL` (the admin) so links between the two apps work when they run on different domains.
+Shared code lives once in `src/`: the NestJS backend imports the database schema, Zod validation, pricing engine and `src/core/` logic from there (via the `@/…` path), so the storefront and the admin backend always agree. The admin UI only imports shared UI pieces and types; in the admin UI, `@/…` resolves to `admin/frontend/src` first, then `src/`. Set `ADMIN_API_URL` if the backend runs elsewhere. Set `NEXT_PUBLIC_SITE_URL` (the shop) and `NEXT_PUBLIC_ADMIN_URL` (the admin) so links between the two apps work when they run on different domains.
 
 Key design decisions:
 - **One pricing engine** (`src/lib/pricing.ts`) runs in the browser for the live calculator and on the server at quote/checkout. The server **never trusts client prices**: products, option choices, minimum quantities and design files are re-validated against the database.
-- **Database-driven:** categories, products, pricing, banners, promotions, testimonials, FAQs, pages, contact details, shipping, tax and payment settings all live in MongoDB.
+- **Database-driven:** categories, products, pricing, banners, promotions, testimonials, FAQs, pages, contact details, shipping, tax and payment settings all live in PostgreSQL.
 - **Categories form a tree**, and each product stores its `categoryPath`, so a product appears on every ancestor category page.
 - **Payments** go through a `PaymentProvider` interface (`src/services/payments.ts`), so new gateways plug in without touching checkout.
 
