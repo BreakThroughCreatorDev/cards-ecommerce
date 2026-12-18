@@ -25,7 +25,12 @@ const API_URL = (process.env.ADMIN_API_URL || "http://localhost:4000").replace(/
 // Low-resource build for shared hosting (cPanel): see the root next.config.ts.
 const buildCpus = Number(process.env.NEXT_BUILD_CPUS) || 0;
 
+// NEXT_OUTPUT_STANDALONE=1: self-contained server for the cPanel build (scripts/package-cpanel.cjs).
+// Traced from the project root, because this app uses shared code from ../../src.
+const standalone = process.env.NEXT_OUTPUT_STANDALONE === "1";
+
 const nextConfig: NextConfig = {
+  ...(standalone ? { output: "standalone" as const, outputFileTracingRoot: STORE_ROOT } : {}),
   experimental: {
     // Allow compiling the shared UI code that lives outside this folder (../../src).
     externalDir: true,

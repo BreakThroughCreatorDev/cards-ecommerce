@@ -111,3 +111,34 @@ Every `git push` to `main` redeploys all three projects automatically.
 | Sign-in says "Cross-origin request blocked" | `NEXT_PUBLIC_ADMIN_URL` in `breakthrough-admin-api` must be the admin address exactly (https, no trailing slash). |
 | "Something went wrong" everywhere | Open `https://breakthrough-shop.vercel.app/api/health`: it says whether `DATABASE_URL` is set, reachable and has its tables, with a hint. Check the project's *Logs*. |
 | Upload fails | Files must be under 4 MB on Vercel's free plan. |
+
+---
+
+# Deploying to cPanel (Setup Node.js App)
+
+Shared cPanel accounts can't build the apps (too few processes allowed), so GitHub builds them and
+cPanel only runs them. The workflow `.github/workflows/cpanel-build.yml` runs on every push to
+`main` (or by hand: **Actions → Build for cPanel → Run workflow**) and produces the artifact
+**printingnear-site**, a zip with:
+
+| Folder | App | cPanel app URL |
+| --- | --- | --- |
+| `shop/` | The shop | `printingnear.com` |
+| `admin/` | Admin portal | `admin.printingnear.com` |
+| `api/` | Admin backend, plus `api/scripts/db-migrate.cjs` | `api.printingnear.com` |
+
+The site addresses are built in; change them under **Settings → Secrets and variables → Actions →
+Variables** (`NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ADMIN_URL`, `ADMIN_API_URL`).
+
+**Server layout:** the zip's contents go in `/home/USER/site/`, with the settings in
+`/home/USER/site/.env.local` (`DATABASE_URL`, `AUTH_SECRET`, the three addresses above). Each Node.js
+app has its own small folder in `/home/USER/apps/` (cPanel doesn't allow one app inside another),
+holding a one-line `server.cjs`, e.g. for the shop:
+
+```js
+require("/home/USER/site/shop/start.cjs");
+```
+
+**Each update:** download the new zip, upload and extract it over `/home/USER/site/`, run
+`node api/scripts/db-migrate.cjs` from `/home/USER/site/` (Terminal, inside the app's Node
+environment), then restart the three apps.

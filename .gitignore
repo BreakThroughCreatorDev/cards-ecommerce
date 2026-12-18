@@ -16,3 +16,5 @@ admin/backend/dist
 .vercel
 # Compiled seed/data scripts (npm run build:scripts)
 dist-scripts
+# Built apps for cPanel (scripts/package-cpanel.cjs)
+cpanel-site

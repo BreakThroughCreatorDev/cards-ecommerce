@@ -1,0 +1,57 @@
+# Builds the shop, admin portal and admin backend on GitHub's Linux machines and offers them as one
+# zip ("printingnear-site") to upload to cPanel. The server then only runs the apps: no npm install
+# and no build there (shared hosting doesn't allow enough processes to build).
+#
+# Runs on every push to main, or by hand: Actions → "Build for cPanel" → Run workflow.
+# Download: open the run → Artifacts → printingnear-site.
+# Addresses baked into the build can be changed under Settings → Secrets and variables → Actions →
+# Variables (NEXT_PUBLIC_SITE_URL, NEXT_PUBLIC_ADMIN_URL, ADMIN_API_URL).
+name: Build for cPanel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: cpanel-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_OUTPUT_STANDALONE: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://printingnear.com' }}
+      NEXT_PUBLIC_ADMIN_URL: ${{ vars.NEXT_PUBLIC_ADMIN_URL || 'https://admin.printingnear.com' }}
+      ADMIN_API_URL: ${{ vars.ADMIN_API_URL || 'https://api.printingnear.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build admin backend
+        run: npm run build:api
+      - name: Build shop
+        run: npm run build
+      - name: Build admin portal
+        run: npm run build:admin
+      - name: Package for cPanel
+        run: node scripts/package-cpanel.cjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: printingnear-site
+          path: cpanel-site/
+          include-hidden-files: true # the apps' .next folders
+          if-no-files-found: error
+          retention-days: 14
