@@ -1,0 +1,22 @@
+{
+  // Compiles the seed and data scripts to plain JavaScript (dist-scripts/) with the TypeScript
+  // compiler, so they run with `node` alone. Used by `npm run seed`, `db:from-mongo` and
+  // `db:convert-currency`; on shared hosting (cPanel) tsx/esbuild often can't start.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist-scripts",
+    "rootDir": ".",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "ES2022",
+    "jsx": "react-jsx",
+    "incremental": false,
+    "sourceMap": false,
+    "declaration": false,
+    "baseUrl": ".",
+    "plugins": []
+  },
+  "include": ["scripts/seed*.ts", "scripts/migrate-from-mongo.ts", "scripts/convert-currency.ts", "src/types/**/*.ts"],
+  "exclude": ["node_modules", "admin", "dist-scripts"]
+}

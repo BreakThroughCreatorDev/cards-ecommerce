@@ -22,11 +22,16 @@ loadEnv({ path: path.join(STORE_ROOT, ".env"), quiet: true });
 
 const API_URL = (process.env.ADMIN_API_URL || "http://localhost:4000").replace(/\/+$/, "");
 
+// Low-resource build for shared hosting (cPanel): see the root next.config.ts.
+const buildCpus = Number(process.env.NEXT_BUILD_CPUS) || 0;
+
 const nextConfig: NextConfig = {
   experimental: {
     // Allow compiling the shared UI code that lives outside this folder (../../src).
     externalDir: true,
+    ...(buildCpus ? { cpus: buildCpus, webpackBuildWorker: false, workerThreads: false } : {}),
   },
+  ...(buildCpus ? { typescript: { ignoreBuildErrors: true }, eslint: { ignoreDuringBuilds: true } } : {}),
   async rewrites() {
     return [
       // The NestJS backend: admin API and uploaded files.

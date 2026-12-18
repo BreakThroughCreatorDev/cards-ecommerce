@@ -74,7 +74,7 @@ export async function seedProductImages() {
   console.log(`Category covers: filled ${cats} categor${cats === 1 ? "y" : "ies"}.`);
 }
 
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-product-images.ts")) {
+if (process.argv[1]?.replace(/\\/g, "/").match(/scripts\/seed-product-images\.[jt]s$/)) {
   seedProductImages()
     .catch((e) => {
       console.error(e);

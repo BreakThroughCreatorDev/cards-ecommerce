@@ -32,7 +32,7 @@ export async function seedBannerImages() {
   console.log(`Banner photos: updated ${n} banner(s).`);
 }
 
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-banner-images.ts")) {
+if (process.argv[1]?.replace(/\\/g, "/").match(/scripts\/seed-banner-images\.[jt]s$/)) {
   seedBannerImages()
     .catch((e) => {
       console.error(e);

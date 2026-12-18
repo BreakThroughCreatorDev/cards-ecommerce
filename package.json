@@ -16,15 +16,17 @@
     "start:admin": "npm run start -w admin/frontend",
     "start:api": "npm run start -w admin/backend",
     "typecheck": "tsc --noEmit && tsc --noEmit -p admin/frontend && tsc --noEmit -p admin/backend",
-    "seed": "tsx scripts/seed.ts",
+    "seed": "npm run build:scripts && node dist-scripts/scripts/seed.js",
     "test": "tsx scripts/pricing.test.ts",
-    "seed:featured": "tsx scripts/seed-featured.ts",
-    "seed:banners": "tsx scripts/seed-banner-images.ts",
-    "seed:images": "tsx scripts/seed-product-images.ts",
+    "seed:featured": "npm run build:scripts && node dist-scripts/scripts/seed-featured.js",
+    "seed:banners": "npm run build:scripts && node dist-scripts/scripts/seed-banner-images.js",
+    "seed:images": "npm run build:scripts && node dist-scripts/scripts/seed-product-images.js",
     "build:api": "npm run build -w admin/backend",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/db-migrate.ts",
-    "db:from-mongo": "tsx scripts/migrate-from-mongo.ts"
+    "db:migrate": "node scripts/db-migrate.cjs",
+    "db:from-mongo": "npm run build:scripts && node dist-scripts/scripts/migrate-from-mongo.js",
+    "build:scripts": "tsc -p tsconfig.scripts.json && tsc-alias -p tsconfig.scripts.json",
+    "db:convert-currency": "npm run build:scripts && node dist-scripts/scripts/convert-currency.js"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",

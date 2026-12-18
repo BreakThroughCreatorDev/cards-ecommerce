@@ -14,3 +14,5 @@ admin/frontend/public/brand
 # Compiled admin backend
 admin/backend/dist
 .vercel
+# Compiled seed/data scripts (npm run build:scripts)
+dist-scripts

@@ -57,7 +57,7 @@ export async function seedFeatured() {
 }
 
 // Run directly (npm run seed:featured); also imported by seed.ts.
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/seed-featured.ts")) {
+if (process.argv[1]?.replace(/\\/g, "/").match(/scripts\/seed-featured\.[jt]s$/)) {
   seedFeatured()
     .catch((e) => {
       console.error(e);
